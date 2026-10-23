@@ -121,12 +121,10 @@ return function(view, block, tern, state, cx)
     eq(view.widthNeedsAlign(0.15, 0.2, nil), true, "large drift needs align")
     eq(view.widthNeedsAlign(0.199, 0.2, nil), false, "small drift stays")
     eq(view.widthNeedsAlign(nil, 0.2, nil), false, "unknown ratio is left alone")
-    eq(view.widthCells(0.15, 0.2, nil), 7, "cells estimate follows the drift")
+    eq(math.floor(view.widthCells(0.15, 0.2, nil) + 0.5), 7, "cells estimate follows the drift")
     eq(view.widthCells(0.2, 0.2, nil), 0, "zero error needs no movement")
     eq(view.widthCells(0.0, 1.0, 132), 40, "cells are clamped")
-    eq(view.widthCells(0.3, 0.2, 132), -13, "negative drift moves the other way")
-    ok(view.widthSlope(0.1, 0.15, 10) ~= nil, "slope measured")
-    eq(view.widthSlope(0.1, 0.1, 10), nil, "no slope without movement")
+    eq(math.floor(view.widthCells(0.3, 0.2, 132) - 0.5), -14, "negative drift moves the other way")
 
     -- Staleness tiers.
     local stale = { recentMs = 120000, idleMs = 3600000, oldMs = 86400000 }

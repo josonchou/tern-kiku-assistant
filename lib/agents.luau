@@ -13,6 +13,7 @@ local injecting = false
 local pendingBuild = false
 local alignTick = 0
 local alignAllWidths = false
+local adoptUserWidth = false
 local state
 local schedule
 
@@ -54,7 +55,7 @@ local function resetState()
         internalFocus = nil,
         history = view.newHistory(),
         widthRef = nil,
-        widthSlope = nil,
+        widthKnown = {},
     }
 end
 
@@ -545,7 +546,11 @@ local function tick(cx)
         end
         alignTick = alignTick + 1
         if alignTick % 2 == 0 then
-            pcall(alignAllWidths, cx)
+            pcall(function()
+                if not adoptUserWidth(cx) then
+                    alignAllWidths(cx)
+                end
+            end)
         end
         local handled = readKv(view.KEYS.handled, {})
         if (tonumber(handled.seq) or 0) > state.lastIntent then
@@ -955,46 +960,36 @@ local function locateSidebar(cx, tabId)
 end
 
 --- 把某个标签页的侧栏对齐到参照的整窗比例。resize 作用在侧栏的父分隔线上，
---- 方向由它在父分隔线哪一侧决定；步长先用实测斜率，之后按误差修正。
+--- 方向由它在父分隔线哪一侧决定；步长按“每列比例”估算并限制上限。
 local function alignTab(cx, tabId, reference)
     local hit = locateSidebar(cx, tabId)
     if not hit or hit.container <= 0 then
         return false
     end
+    state.widthKnown = state.widthKnown or {}
     if math.abs(hit.abs - reference) <= view.WIDTH_TOLERANCE then
+        state.widthKnown[tabId] = hit.abs
         return false
     end
+    state.widthKnown[tabId] = hit.abs
     local dir = hit.side == 1 and "right" or "left"
-    state.widthSlope = state.widthSlope or {}
-    local slope = state.widthSlope[dir]
     local current, pane = hit.abs, hit.pane
     local changed = false
     for _ = 1, 3 do
         if math.abs(current - reference) <= view.WIDTH_TOLERANCE then
             break
         end
-        local cells
-        if slope then
-            cells = math.floor((reference - current) / slope + 0.5)
-            if cells == 0 then
-                cells = reference > current and 1 or -1
-            end
-        else
-            cells = 4
-        end
-        if cells > 40 then cells = 40 end
-        if cells < -40 then cells = -40 end
+        local cells = view.widthCells(current, reference)
+        if cells > view.WIDTH_MAX_STEP then cells = view.WIDTH_MAX_STEP end
+        if cells < -view.WIDTH_MAX_STEP then cells = -view.WIDTH_MAX_STEP end
         pcall(function() cx.layout:resize(pane, dir, cells) end)
         changed = true
         local moved = locateSidebar(cx, tabId)
         if not moved then
             break
         end
-        local measured = (moved.abs - current) / cells
-        if measured ~= 0 then
-            slope, state.widthSlope[dir] = measured, measured
-        end
         current = moved.abs
+        state.widthKnown[tabId] = current
     end
     return changed
 end
@@ -1011,6 +1006,34 @@ alignAllWidths = function(cx)
         end
     end
     return aligned
+end
+
+--- 用户拖动优先：活动标签页的侧栏宽度如果与上次记录不同，就视为一次新的
+--- 拖动，把它设为统一基准，其余标签页跟随；被拖动的标签页不回拉。
+adoptUserWidth = function(cx)
+    if not state.enabled then
+        return false
+    end
+    local focused = cx.session:focused()
+    local activeTab = focused and cx.session:tab_of(focused)
+    state.widthKnown = state.widthKnown or {}
+    local adopted
+    for _, tab in ipairs(cx.session:tabs()) do
+        local hit = locateSidebar(cx, tab.id)
+        if hit then
+            local known = state.widthKnown[tab.id]
+            if known and math.abs(hit.abs - known) > view.WIDTH_TOLERANCE and tab.id == activeTab then
+                adopted = hit.abs
+            end
+            state.widthKnown[tab.id] = hit.abs
+        end
+    end
+    if not adopted then
+        return false
+    end
+    state.widthRef = adopted
+    alignAllWidths(cx)
+    return true
 end
 
 --- 切到某个标签页时校正当前这一页（焦点事件里调用）。
@@ -1177,6 +1200,12 @@ local function activate(cx)
             state.widthRef = hit.abs
         end
     end
+    for _, tab in ipairs(cx.session:tabs()) do
+        local hit = locateSidebar(cx, tab.id)
+        if hit then
+            state.widthKnown[tab.id] = hit.abs
+        end
+    end
     pcall(alignAllWidths, cx)
     build(cx)
     startSampling()
@@ -1335,5 +1364,6 @@ M._test = {
     state = function() return state end,
     alignTab = alignTab,
     alignAllWidths = alignAllWidths,
+    adoptUserWidth = adoptUserWidth,
 }
 return M

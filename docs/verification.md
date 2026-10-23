@@ -734,22 +734,23 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 - Linux、远程实机、多窗口并发。
 - 关闭期间仍然存在的极短内部聚焦是否产生可见闪烁：本次只验证了最终焦点与状态；逐帧画面未录制。
 
-## 跨标签页侧栏宽度统一（2026-10-24）
+## 跨标签页侧栏宽度统一与拖动基准（2026-10-24）
 
-策略：启用即统一 + 每 2 秒纠偏 + 切标签页校正 + 命令重设基准。隔离真实 Tern，三个标签页各带侧栏。
+策略：启用即统一 + 每 2 秒纠偏 + 切标签页校正 + **拖动即新基准**（不拽回，最后一次为准）。隔离真实 Tern，三个标签页各带侧栏。
 
 | 检查 | 实际结果 |
 | --- | --- |
 | 初始不一致 | 0.12125 / 0.25143 / 0.24750 |
-| 自动统一后 | 0.12125 / 0.12250 / 0.12332，最大差 0.0021（约 2.7 px） |
-| 点击标签切换 | 触发校正并保持在半列以内 |
-| 手动拖动 +12 列 | 约 2 秒内被拉回统一宽度 |
+| 亚列步长探测 | `resize(…, 0.5)` → Δratio 0.00318 / 0.00320（小数列有效） |
+| 统一精度 | 0.57263 / 0.57223 / 0.57243（差 0.0004） |
+| 拖动 +6 列 | 活动页 0.6106 保持不动；其余两页跟随到 0.6106，**三页差值为 0** |
+| 稳定性 | 连续三个采样周期数值完全不变，无来回震荡 |
+| 第二次拖动 | 活动页保持新值，其余跟随；以最后一次拖动为准 |
 | 非活动标签页 | 直接 `resize` 生效（0.1225 → 0.16843），无需切换焦点 |
-| 统一命令 | `plugin.kiku.align_sidebar_widths` 以当前页为基准立即对齐 |
-| 断言 | `agent_validation` 103 条、`agents_validation` 64 条 |
+| 断言 | `agent_validation` 101 条、`agents_validation` 68 条 |
 
-实现：`lib/agents.luau` 的 `locateSidebar`（递归、绝对比例、父分隔线侧向）、`alignTab`（按实测斜率迭代 3 次）、`alignAllWidths`（全部标签页）、`alignFocusedWidth`（焦点事件）；`lib/agent_view.luau` 的 `WIDTH_TOLERANCE = 0.004` 与相关纯函数。
+实现：`lib/agents.luau` 的 `locateSidebar`、`alignTab`、`alignAllWidths`、`adoptUserWidth`；`lib/agent_view.luau` 的 `WIDTH_TOLERANCE = 0.0015`、`WIDTH_CELLS_PER_RATIO = 132`、`WIDTH_MAX_STEP = 8`。
 
-限制：最小步长 1 列，残差为半列以内（约 5 px），无法像素级一致；浮动窗格不参与；窗口整体缩放保持比例；多显示器不同缩放与远程 host 未验证。
+限制：浮动窗格不参与；窗口整体缩放保持比例；多显示器不同缩放与远程 host 未验证。
 
-**生效方式**：这些逻辑在窗口半部 `lib/agents.luau`，只执行 `tern plugin reload` 不一定重载窗口半部；改动后需 `touch window.luau`（或用 Tern 的 Reload plugins 后重建窗口）才能生效。
+**生效方式**：逻辑位于窗口半部 `lib/agents.luau`，只执行 `tern plugin reload` 不一定重载窗口半部；改动后需 `touch window.luau`（或 Reload plugins 后重开窗口）才能生效。

@@ -264,11 +264,10 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     layoutState.ratio, layoutState.split = 0.2, "right"
     layoutState.left, layoutState.right = 50, 2
     local widthState = agents._test.state()
-    widthState.widthSlope = nil
-    for index = #resizes, 1, -1 do resizes[index] = nil end
+        for index = #resizes, 1, -1 do resizes[index] = nil end
     eq(agents._test.alignTab(cx, 1, 0.2), false, "aligned tab needs no resize")
     eq(#resizes, 0, "no resize when already aligned")
-    layoutState.ratio = 0.203
+    layoutState.ratio = 0.201
     eq(agents._test.alignTab(cx, 1, 0.2), false, "small drift left alone")
     layoutState.ratio = 0.15
     eq(agents._test.alignTab(cx, 1, 0.2), true, "large drift aligns")
@@ -276,12 +275,26 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     -- 侧栏移到右侧分支时方向相反，仍收敛到同一整窗比例。
     layoutState.ratio, layoutState.split = 0.7, "right"
     layoutState.left, layoutState.right = 2, 50
-    widthState.widthSlope = nil
-    eq(agents._test.alignTab(cx, 1, 0.2), true, "right-side sidebar aligns")
+        eq(agents._test.alignTab(cx, 1, 0.2), true, "right-side sidebar aligns")
     eq(math.abs((1 - layoutState.ratio) - 0.2) <= view.WIDTH_TOLERANCE, true, "right-side shares converge")
     -- 没有侧栏的标签页不动。
     layoutState.left, layoutState.right = 1, 2
     for index = #resizes, 1, -1 do resizes[index] = nil end
     eq(agents._test.alignTab(cx, 1, 0.2), false, "tab without a sidebar is untouched")
     eq(#resizes, 0, "no resize without a sidebar")
+
+    -- 用户拖动优先：活动标签页的宽度变化成为新基准，不被拉回，其余标签页跟随。
+    addPane(60, "plugin", "kiku.agents")
+    layoutState.ratio, layoutState.split = 0.2, "right"
+    layoutState.left, layoutState.right = 50, 2
+    local dragState = agents._test.state()
+    dragState.widthRef, dragState.widthKnown = 0.2, {}
+    dragState.widthKnown[1] = 0.2
+    setFocused(1)
+    layoutState.ratio = 0.3
+    eq(agents._test.adoptUserWidth(cx), true, "user drag becomes the new reference")
+    eq(dragState.widthRef, 0.3, "reference follows the drag")
+    eq(math.abs(layoutState.ratio - 0.3) <= view.WIDTH_TOLERANCE, true, "dragged tab is not pulled back")
+    layoutState.ratio = 0.301
+    eq(agents._test.adoptUserWidth(cx), false, "noise below threshold is ignored")
 end

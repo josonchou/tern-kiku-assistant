@@ -68,9 +68,12 @@ local cx = {
       if deferredFocus then requestedFocus = id else focused = id end
     end,
     close = function() end,
-    resize = function(_, pane, _dir, cells)
+    resize = function(_, pane, dir, cells)
       resizes[#resizes + 1] = cells
-      layoutState.ratio = layoutState.ratio + cells * 0.00757
+      -- 朝左扩展减小左侧占比；朝右扩展增大它。
+      local delta = cells * 0.00757
+      if dir == "left" then delta = -delta end
+      layoutState.ratio = layoutState.ratio + delta
     end },
 }
 local function addPane(id, kind, block)

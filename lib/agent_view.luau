@@ -172,9 +172,11 @@ end
 
 --- 侧栏宽度对齐：以 ratio 为准（Tern 没有设置宽度的 API）。
 --- 同一窗口内 ratio 与像素宽线性相关，故不同 tab 对齐比例即对齐宽度。
--- 分隔线最小步长是 1 列（本机约 0.0076 比例 / 9.6 px），收敛下限为半列。
-M.WIDTH_TOLERANCE = 0.004
+-- Tern 的 resize 接受小数列（实测 0.5 列有效），因此可做到约 1 px 的收敛。
+M.WIDTH_TOLERANCE = 0.0015
 M.WIDTH_CELLS_PER_RATIO = 132
+-- 本机实测 1 列 ≈ 0.00757 比例；不按单次测量改斜率，避免噪声造成来回震荡。
+M.WIDTH_MAX_STEP = 8
 
 function M.widthNeedsAlign(ratio, reference, tolerance)
     if type(ratio) ~= "number" or type(reference) ~= "number" then
@@ -186,22 +188,10 @@ end
 --- 由比例误差估算要移动的分隔线列数；clamp 避免一次拖动过远。
 function M.widthCells(ratio, reference, cellsPerRatio)
     local span = (cellsPerRatio or M.WIDTH_CELLS_PER_RATIO)
-    local cells = math.floor((reference - ratio) * span + 0.5)
+    local cells = (reference - ratio) * span
     if cells > 40 then return 40 end
     if cells < -40 then return -40 end
     return cells
-end
-
---- 上一次校正后实测的 cells→ratio 斜率，用于第二次修正。
-function M.widthSlope(before, after, cells)
-    if type(before) ~= "number" or type(after) ~= "number" or not cells or cells == 0 then
-        return nil
-    end
-    local slope = (after - before) / cells
-    if slope == 0 or math.abs(slope) > 1 then
-        return nil
-    end
-    return slope
 end
 
 return M
