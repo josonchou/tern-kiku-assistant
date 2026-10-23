@@ -49,6 +49,8 @@ local function resetState()
         rows = {},
         lastIntent = 0,
         lastFocusTarget = nil,
+        internalFocus = nil,
+        history = view.newHistory(),
     }
 end
 
@@ -71,7 +73,7 @@ end
 
 
 local AGENT_DEFAULTS = {
-    columns = 34, sampleMs = 1000, readMs = 500, visibleRows = 30,
+    columns = 34, sampleMs = 1000, readMs = 100, visibleRows = 30,
     showModel = true,
     toggleKeybinding = "ctrl+b>shift+a", nextKeybinding = "ctrl+b>a",
     staleRecentMs = 120000, staleIdleMs = 3600000, staleOldMs = 86400000,
@@ -239,11 +241,32 @@ local function entryFor(cx, pane, agent, tabs, sessions, hosts, localHost)
     else
         tier = view.tier(at, now(), settings())
     end
-    local cwd = agent and agent.cwd or pane.cwd
+    local cwd = agent and not isNull(agent.cwd) and agent.cwd or pane.cwd
+    if isNull(cwd) then
+        cwd = nil
+    end
     local repo = repoEntry(cx, cwd, hostId, localHost)
     local model = nil
     if agent and settings().showModel and not isNull(agent.model) and tostring(agent.model) ~= "" then
         model = tostring(agent.model)
+    end
+    local risk = "unknown"
+    if agent then
+        if agent.state == "waiting_input" then
+            risk = "waiting"
+        elseif agent.state == "working" then
+            risk = "running"
+        elseif agent.state == "idle" or agent.state == "exited" then
+            risk = "idle"
+        end
+    elseif pane.busy ~= nil or pane.running ~= nil then
+        if pane.busy or pane.running then
+            risk = "running"
+        elseif pane.exited then
+            risk = "idle"
+        else
+            risk = "idle"
+        end
     end
     return {
         kind = "agent",
@@ -254,6 +277,9 @@ local function entryFor(cx, pane, agent, tabs, sessions, hosts, localHost)
         session = session.id,
         sessionName = session.name,
         tab = tab.id,
+        cwd = cwd or tern.json.null,
+        paneKind = pane.kind,
+        risk = risk,
         label = paneTitle(pane, agent),
         detail = view.worktreeLabel(cwd, repo, nil, false),
         model = model,
@@ -340,7 +366,8 @@ local function signature(rows, counts, modelFocused, modelSidebar)
         table.insert(parts, table.concat({
             row.id, row.kind, row.status or "", row.label or "", row.detail or "",
             row.value or "", row.icon or "", row.tone or "", row.tier or "",
-            tostring(row.count or 0),
+            tostring(row.count or 0), tostring(row.cwd), tostring(row.paneKind or ""),
+            tostring(row.risk or "unknown"),
         }, "\31"))
     end
     local head = table.concat({
@@ -397,10 +424,17 @@ local function build(cx)
     local focused = cx.session:focused()
     local focusedPane = focused and panes[focused]
     local sidebarFocus = nil
+    local internal = state.internalFocus
+    if internal and internal.pane ~= focused then
+        state.internalFocus = nil
+    end
+    internal = internal and internal.pane == focused
     if focusedPane and focusedPane.block == "kiku.agents" then
         sidebarFocus = focused
-    elseif focused then
+    elseif focused and not internal and focusedPane
+        and focusedPane.block ~= "kiku.agents" and focusedPane.kind ~= "carly" then
         state.lastFocusTarget = focused
+        view.recordVisit(state.history, focused, true, false)
     end
     local focusTarget = state.lastFocusTarget
     local visibleTab = focused and cx.session:tab_of(focused) or nil
@@ -434,7 +468,7 @@ local function build(cx)
                     state.activity[key] = { at = stamp, state = entry.status, title = title, cwd = cwd }
                     dirty = true
                 end
-                if agent and visibleTab and entry.tab == visibleTab
+                if agent and not internal and visibleTab and entry.tab == visibleTab
                     and (state.done[key] or 0) > (state.seen[key] or 0) then
                     state.seen[key] = stamp
                     dirty = true
@@ -523,42 +557,66 @@ local function startSampling()
     tern.timer(settings().sampleMs, tick)
 end
 
-local function jump(cx, pane, hostId, sessionId)
-    if not cx.session:pane(pane) then
+local function workPane(cx, pane)
+    local record = cx.session:pane(pane)
+    return record and record.block ~= "kiku.agents" and record.kind ~= "carly"
+end
+
+local function confirmFocus(cx, pane)
+    if cx.session:focused() ~= pane then
+        return false
+    end
+    local pending = state.pendingFocus
+    if pending and pending.pane == pane then
+        if pending.seq then
+            writeKv(view.KEYS.handled, { seq = pending.seq })
+        end
+        state.pendingFocus = nil
+    end
+    local internal = state.internalFocus and state.internalFocus.pane == pane
+    local eligible = workPane(cx, pane)
+    if not internal and eligible then
+        view.recordVisit(state.history, pane, true, false)
+        state.lastFocusTarget = pane
+    end
+    return true
+end
+local function jump(cx, pane, hostId, _sessionId, internal, seq)
+    if not workPane(cx, pane) then
+        pcall(build, cx)
         return false
     end
     local host = cx.hosts:current()
     if hostId and host and host.id ~= hostId then
         pcall(function() cx.hosts:switch(hostId) end)
     end
-    local session = cx.sessions:current()
-    if sessionId and session and session.id ~= sessionId then
-        pcall(function() cx.sessions:switch(sessionId) end)
+    if internal then
+        state.internalFocus = { pane = pane }
     end
-    pcall(function() cx.layout:focus(pane) end)
+    state.pendingFocus = { pane = pane, internal = internal == true, seq = seq }
+    local ok = pcall(function() cx.layout:focus(pane) end)
+    if not ok then
+        state.pendingFocus = nil
+        if internal then state.internalFocus = nil end
+        return false
+    end
+    confirmFocus(cx, pane)
     return true
 end
 
 local function processIntent(cx)
     local intent = readKv(view.KEYS.intent, nil)
-    if not intent then
-        return
-    end
-    local seq = tonumber(intent.seq) or 0
-    if seq <= state.lastIntent then
-        return
-    end
-    local pane = tonumber(intent.pane)
-    if not pane then
-        return
-    end
-    if not cx.session:pane(pane) then
-        -- Another window may own this pane; leave the intent for it.
-        return
-    end
+    if not intent then return end
+    local latest = view.latestIntent({ lastSeq = state.lastIntent }, intent)
+    if not latest then return end
+    local seq = tonumber(latest.seq) or 0
+    local pane = tonumber(latest.pane)
     state.lastIntent = seq
-    jump(cx, pane, tonumber(intent.host), tonumber(intent.session))
-    writeKv(view.KEYS.handled, { seq = seq })
+    if not pane or not workPane(cx, pane) then
+        pcall(build, cx)
+        return
+    end
+    jump(cx, pane, tonumber(latest.host), tonumber(latest.session), false, seq)
 end
 
 local function intentTick(cx)
@@ -798,6 +856,10 @@ function M.register(cfg, err)
         if not state.enabled then
             return
         end
+        local focused = cx and cx.session:focused()
+        if focused then
+            confirmFocus(cx, focused)
+        end
         schedule(cx)
         ensureSidebars(cx)
     end)
@@ -862,5 +924,26 @@ function M.register(cfg, err)
         end
     end)
 end
+function M.recordVisit(cx, pane)
+    return confirmFocus(cx, pane)
+end
 
+function M.previousVisit(cx)
+    return view.previousVisit(state.history, function(pane)
+        return workPane(cx, pane) ~= nil
+    end)
+end
+
+M._test = {
+    initialize = function(cfg)
+        config = cfg
+        resetState()
+        state.enabled = true
+    end,
+    processIntent = processIntent,
+    build = build,
+    jump = jump,
+    confirmFocus = confirmFocus,
+    state = function() return state end,
+}
 return M

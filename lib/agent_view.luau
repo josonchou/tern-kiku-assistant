@@ -13,7 +13,64 @@ M.KEYS = {
     activity = "agents.activity",
     intent = "agents.intent",
     handled = "agents.handled",
+    view = "agents.view",
 }
+function M.latestIntent(state, ...)
+    local latest
+    for index = 1, select("#", ...) do
+        local intent = select(index, ...)
+        local seq = tonumber(intent and intent.seq) or 0
+        if seq > (tonumber(state.lastSeq) or 0)
+            and (not latest or seq > (tonumber(latest.seq) or 0)) then
+            latest = intent
+        end
+    end
+    if latest then
+        state.lastSeq = tonumber(latest.seq)
+    end
+    return latest
+end
+
+function M.newHistory()
+    return { visits = {}, index = 0 }
+end
+
+function M.recordVisit(history, pane, workPane, internal)
+    if not workPane or internal then
+        return
+    end
+    local visits = history.visits
+    if visits[#visits] ~= pane then
+        visits[#visits + 1] = pane
+    end
+    history.index = #visits
+end
+
+function M.previousVisit(history, isValid)
+    local visits = history.visits
+    local index = history.index
+    local direction = history.direction or -1
+    while true do
+        index += direction
+        if index < 1 then
+            return nil
+        end
+        local pane = visits[index]
+        if pane and isValid(pane) then
+            history.index = index
+            history.direction = -direction
+            return pane
+        end
+        if pane then
+            table.remove(visits, index)
+            if index < history.index then
+                history.index -= 1
+            end
+        else
+            return nil
+        end
+    end
+end
 
 M.RANK = {
     waiting_input = 1,
