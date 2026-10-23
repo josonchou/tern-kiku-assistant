@@ -1,0 +1,88 @@
+{
+  "before_cross_session_click": [
+    {
+      "from": 4294967305,
+      "target": 4294967298,
+      "input_ms": 12.83,
+      "focus_ms": 431.21
+    },
+    {
+      "from": 4294967298,
+      "target": 4294967305,
+      "input_ms": 13.68,
+      "focus_ms": 481.05
+    },
+    {
+      "from": 4294967305,
+      "target": 4294967298,
+      "input_ms": 13.07,
+      "focus_ms": 482.37
+    },
+    {
+      "from": 4294967298,
+      "target": 4294967305,
+      "input_ms": 11.81,
+      "focus_ms": 473.73
+    },
+    {
+      "from": 4294967305,
+      "target": 4294967298,
+      "input_ms": 12.9,
+      "focus_ms": 482.84
+    },
+    {
+      "from": 4294967298,
+      "target": 4294967305,
+      "input_ms": 11.96,
+      "focus_ms": 479.0
+    },
+    {
+      "from": 4294967305,
+      "target": 4294967298,
+      "input_ms": 11.9,
+      "focus_ms": 477.73
+    },
+    {
+      "from": 4294967298,
+      "target": 4294967305,
+      "input_ms": 11.69,
+      "focus_ms": 492.76
+    },
+    {
+      "from": 4294967305,
+      "target": 4294967298,
+      "input_ms": 11.65,
+      "focus_ms": 466.74
+    },
+    {
+      "from": 4294967298,
+      "target": 4294967305,
+      "input_ms": 11.78,
+      "focus_ms": 492.78
+    },
+    {
+      "from": 4294967305,
+      "target": 4294967298,
+      "input_ms": 11.71,
+      "focus_ms": 480.69
+    },
+    {
+      "from": 4294967298,
+      "target": 4294967305,
+      "input_ms": 12.02,
+      "focus_ms": 479.46
+    }
+  ],
+  "native_guard": {
+    "cancel_preserves_target": true,
+    "save_writes_then_closes_target": true,
+    "other_work_pane_remains_focused": true,
+    "cross_session_cancel_preserves_target": true
+  },
+  "direct_layout_focus_cross_session": true,
+  "limitations": [
+    "未实施新功能",
+    "未记录逐帧画面，不能据此宣称没有中间帧闪现",
+    "未实测 Linux 或真实远程主机"
+  ]
+}

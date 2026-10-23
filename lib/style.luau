@@ -40,4 +40,52 @@ html.lay-studio .tn-stage .tn-pane:not(.pip)::after {
 }
 ]]
 
+-- The Agent sidebar renders a session tree in a flat list; list items keep
+-- their icon slot at the row edge, so child panes indent through CSS instead.
+M.agentSidebar = [[
+/* Tern stacks block regions with a 16px gap; the Agent tree is denser. */
+.sf-main[data-surface="plugin.kiku.agents"] {
+    --sf-block-gap: 2px;
+    padding: 4px 0;
+}
+.sf-col[data-role="kiku.pane"] {
+    padding: 4px 8px;
+    margin: 0 0 0 20px !important;
+    /* Stretch ignores the indent, so the card would hang past the right edge. */
+    width: calc(100% - 20px);
+    gap: 1px;
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 1px rgb(from var(--fg) r g b/10%);
+    transition: background-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+.sf-col[data-role="kiku.pane"]:not([data-tone="accent"]):hover {
+    background-color: var(--l1);
+}
+.sf-col[data-role="kiku.pane"][data-tone="accent"] {
+    background-color: rgb(from var(--accent) r g b/7%);
+    box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b/45%);
+}
+.sf-text[data-role="kiku.heat.recent"] {
+    color: color-mix(in srgb, var(--ok) 65%, var(--t1));
+}
+.sf-text[data-role="kiku.heat.dim"] {
+    color: color-mix(in srgb, var(--t1) 45%, var(--t3));
+}
+.sf-text[data-role="kiku.heat.faint"] {
+    color: var(--t3);
+}
+.sf-row[data-role="kiku.group"] {
+    padding: 3px 6px 1px;
+    margin-top: 2px;
+    border-radius: 6px;
+    background: rgb(from var(--fg) r g b/3%);
+}
+.sf-row[data-role="kiku.group"]:hover {
+    background-color: var(--l1);
+}
+.sf-text[data-role="kiku.detail"] {
+    padding-left: 22px;
+}
+]]
+
 return M

@@ -4,5 +4,17 @@
   "manageKeybinding": "ctrl+b>shift+o",
   "executables": {
     "lazygit": "/opt/homebrew/bin/lazygit"
+  },
+  "agentsSidebar": {
+    "columns": 34,
+    "sampleMs": 1000,
+    "readMs": 500,
+    "visibleRows": 30,
+    "showModel": true,
+    "toggleKeybinding": "ctrl+b>shift+a",
+    "nextKeybinding": "ctrl+b>a",
+    "staleRecentMs": 120000,
+    "staleIdleMs": 3600000,
+    "staleOldMs": 86400000
   }
 }

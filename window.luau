@@ -9,7 +9,10 @@ local styleModule = require("./lib/style")
 
 local config, configError = configModule.read()
 local executables = executableModule.new(config.executables)
-if tern.css then tern.css("active-block", styleModule.activeBlock) end
+if tern.css then
+    tern.css("active-block", styleModule.activeBlock)
+    tern.css("agent-sidebar", styleModule.agentSidebar)
+end
 -- Reload does not replay window_start; start the nonblocking probe at load.
 executables:refresh(nil)
 
@@ -1374,3 +1377,13 @@ tern.command({
     run = function(cx) startWithGit(cx, { "git", "realpath" }, manage) end,
 })
 toolsModule.register(config, executables, configError)
+-- Keep the window entry under its 50 ms load budget: the sidebar controller
+-- is parsed and registered from a timer instead of at load.
+tern.timer(0, function()
+    local ok, agents = pcall(require, "./lib/agents")
+    if ok then
+        agents.register(config, configError)
+    else
+        tern.log.error("Kiku agents module failed:", tostring(agents))
+    end
+end)

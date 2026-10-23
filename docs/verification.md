@@ -554,3 +554,112 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 - `--tools-only` 会在子进程里先执行 `--tool-restart-only`；后者在本机仍因既有的 `process` 钩子超过 50 ms 被 Tern 禁用插件（`tern-kiku-test-96eiuupt/logs/tern-serve.log:10-11`：`plugin hook exceeded its budget … hook="process"`），因此整条命令无法完成，`tests/tools.py::run_restart` 的新契约断言未在本机原生执行。该限制与本次改动无关，未放宽时限、未加重载或重试；GUI 部分按同一 `main(tools_only=True)` 代码路径单独执行并通过 12 组，终端工具 Restart 的等价行为由代码级场景与 lazygit Restart 原生场景覆盖。
 - 自动化未覆盖 Linux 与真实远程主机；`Launch.command` 的 agent 窗格只在 macOS / Tern 0.9.5 实测。
 - 契约接受的后果：原生 Restart 后的空 shell 仍可被收起／关闭；`Shift+Q` 关闭的可能已不是原本运行的程序。原生测试以确认框与实时 pane 状态、进程存活断言验收这一点。
+
+## Herdr Agent 侧栏（2026-10-23）
+
+### 实现
+
+- `lib/agent_view.luau`：kv 键、状态映射与排序、图标、工作树标签、陈旧分档等纯函数。
+- `lib/agent_block.luau`：host 半部 BlockDef，读取 `agents.model`、维护折叠与选中、写 `agents.intent`；`host.luau` 注册 `kiku.agents`，`plugin.toml` 声明 `[[blocks]] palette=false`。
+- `lib/agents.luau`：窗口半部每秒采样 `cx.agents:list()`，写入模型与已见／完成／活动时间；本机标签页注入、宽度收缩、停用清理、跨 host/session 跳转、意图处理与两个命令。
+- `lib/config.luau`／`config.json`：新增 `agentsSidebar` 配置与校验；`window.luau` 用 `tern.timer(0, …)` 延迟加载侧栏控制器，避免撑破窗口入口的 50 ms。
+
+### 已执行验证
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 侧栏代码级场景 `python3 tests/agent_validation.py --luau /tmp/luau743/luau` | 51 条断言通过：五种状态映射、已见清除完成、三档陈旧、图标与工作树标签、分组／中文标签、卡片块、选中、j/k、Enter 意图、点击意图、分组折叠、模型 seq 更新 |
+| 既有代码级工具套件 `python3 tests/code_validation.py --luau /tmp/luau743/luau` | 42 个场景全部通过，无回归 |
+| Luau 编译 | `luau-compile` 对 `window.luau`、`host.luau`、新增 `lib/agent_*.luau`、`lib/agents.luau`、`lib/config.luau` 通过 |
+| 隔离原生 GUI：启用与注入 | 私有 `TERN_CONFIG_DIR=/tmp/tks4/cfg`、`TERN_DAEMON_SOCKET=/tmp/tks4/d.sock`、控制 socket `/tmp/tks4/w.sock`、链接本仓库；启用后第一个标签页出现侧栏（37 列），新建第二个标签页自动继承（再建为 34 列）；焦点保持原窗格 |
+| 隔离原生 GUI：桥接与交互 | `agents.model` 由窗口半部写入（session/tab/Agent 三行），Block 显示“Default / tmp / /bin/cat · 工作中”；`Enter` 写出 `agents.intent` 并在约 0.5 s 内聚焦 Agent 窗格；点击列表行同样跳转；`h`/`l` 折叠／展开且组头保持可见 |
+| 隔离原生 GUI：停用清理 | 停用后侧栏 Block 关闭，普通终端与 Agent 窗格保留；`agents.enabled=false`、`agents.panes={}`、模型删除 |
+| 隔离原生 GUI：五种状态与多 host 渲染 | 写入合成模型后截图：等待输入／工作中／完成／空闲／长闲置 + 两 host 分组 + 中文长标题截断；证据 `.scratch/agent-sidebar/evidence/agents-model.png` |
+| 窗口 load 预算 | 直接在入口 `require("./lib/agents")` 时日志出现 `plugin window entry failed … load exceeded 50 ms`；改为 `tern.timer(0, …)` 内加载并注册后，新启动窗口未再出现该警告 |
+| 原生窗口宽度 | 新建侧栏实测 34–37 列（目标 34）；`BlockCx.cols` 仍返回 80×24，不作为宽度依据 |
+
+### 限制
+
+- 真实 Agent 探针只产生了 `working` 状态（`cx.agents:start` 启动 `/bin/cat`）；`waiting_input`、`done` 与“完成后保留到已见”由代码级断言与合成模型截图覆盖，未跑真实模型回合。
+- `cx.agents:list()` 是否包含远程 host 的 Agent 未实测（本机无已连接远程主机）；远程标签页不承载侧栏，跨 host 跳转逻辑只经代码审阅。
+- 多窗口并发写模型与意图过滤未做真实双窗口测试。
+- 宽度依赖经验收缩（先收到最小、再在布局稳定后放宽），不同窗口宽度下可能有数列偏差；用户可拖动修正。
+- 未运行完整 `tests/integration.py`、`tests/dependencies.py` 与 Linux 原生回归；本次原生证据仅来自 macOS / Tern 0.9.5 的隔离窗口。
+
+## Agent 侧栏优先左置（2026-10-23）
+
+### 实现与边界
+
+- `lib/agents.luau` 的 `anchorOf` 不再优先返回 `layout.focus`，而是从布局树最左上方的普通窗格创建新侧栏，避免在右下焦点窗格的局部区域插入。
+- 仅影响新建路径；已有侧栏不自动移动、不重新应用宽度，不修改卡片样式、焦点跟随、远程边界或用户配置。复杂上下分屏仍可能只占部分高度；原生拖动、关闭和 zoom 不受锁定。
+
+### 已执行验证
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 原生红绿对照 | 修改前聚焦右下窗格并启用真实插件，侧栏落在 `root/2/2/1`，左端断言失败；修改后同一场景通过 |
+| 隔离原生 GUI 烟测 | 6 项通过：右下焦点时左置、上下分屏根节点时左置、浮窗焦点时左置、浮窗 owner 与角落保留、已有侧栏手动移动与调宽后保持、停用只关闭侧栏且保留全部原内容窗格。前三项同时确认焦点与原窗格身份保持 |
+| 侧栏代码级套件 | `python3 tests/agent_validation.py --luau /tmp/luau743/luau`：54 条断言通过 |
+| 既有工具代码级套件 | `python3 tests/code_validation.py --luau /tmp/luau743/luau`：42 个场景通过 |
+| Luau 编译 | `/tmp/luau743/luau-compile --null lib/agents.luau` 通过 |
+
+原生证据位于 `/tmp/kleft-qgo2b5fw/red/` 与 `/tmp/kleft-qgo2b5fw/green-final/`，包括布局 JSON、窗口日志及左置截图。仅操作私有配置、插件副本、daemon 与控制 socket；验证完成后已关闭隔离实例，未操作日常窗口。未运行完整集成套件、远程或 Linux 回归。
+
+## 热度仅调整颜色与固定分组（2026-10-23）
+
+### 最终范围
+
+- 用户明确只调整热度颜色；中途扩大的视觉改动已撤回，样式模块的字符串定义错误已修复。最终仅为标题增加热度颜色标记及三条 `color` 规则，保留原卡片结构、底色、内描边、字体、间距、图标、状态、工作树和模型样式。原有热度阈值与选中规则不变。
+- 参考 herdr-radar 的“近期淡绿、普通文字色、陈旧中性灰”，通过 Tern 的 `--ok`／`--t1`／`--t3` 适配主题，不照搬固定色值。
+- 用户另行确认保留 session 分组并固定组位置：主机／会话组按稳定标识排序；组内仍按状态和最近活动排序，移除不再使用的 `groupBest`。
+
+### 已执行验证
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 浅色／深色原生卡片 | 9 张合成状态卡片实际渲染；近期与普通、冷档与最冷档的标题颜色分别不同，卡片透明度均为 1，标题字重保持 400 |
+| 同一窗格内的范围对照 | 启闭标题颜色规则后，9 张卡片、9 个状态节点、18 条工作树／模型行和 9 个图标的几何、背景、字体、字重、透明度及非标题颜色保持一致 |
+| 原生分组稳定性 | 3 个实际 session；分别在后两组的终端运行命令，整组位置不变，工作中的条目仍升到本组前列；窗口插件重载后组顺序不变 |
+| 侧栏代码级回归 | 51 条断言通过；删除了 3 条仅固定内部样式 token 映射的断言，未删除状态转换、选中、导航、点击或模型更新场景 |
+| 既有工具代码级回归 | 42 个场景通过 |
+| Luau 编译 | `lib/style.luau`、`lib/agent_block.luau`、`lib/agent_view.luau`、`lib/agents.luau` 通过 |
+
+证据位于 `/tmp/kheat-98_t1zkr/visual-colors-proof/`、`scope-final/` 与 `groups-final/`。原生窗口及 daemon 均为私有实例，验证后已关闭；未操作日常窗口。跨窗口宽度受原生近似 resize 影响，不作为几何一致性证据，最终采用同一窗格对照。未运行完整集成、远程、多窗口并发或 Linux 回归。
+
+## 侧栏独占标签页自动关闭（2026-10-23）
+
+### 实现
+
+- `lib/agents.luau`：新增 `closeOrphanTabs`，按 `PaneInfo.tab` 统计每个标签页的全部 block（浮窗计入）；只剩一个 `kiku.agents` 时删除侧栏登记并 `cx.layout:close` 该 pane，由 Tern 关闭标签页。`pane_closed` 事件到达时立即检查，1 秒采样轮次兜底；关闭后写回侧栏 pane 登记。未新增配置项，不影响启停、注入锚点、宽度、样式或跳转。
+
+### 已执行验证
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 隔离原生 GUI：独占标签页关闭 | 私有 `TERN_CONFIG_DIR`／daemon／控制 socket＋插件副本；启用侧栏后新标签页为“终端＋侧栏”，关闭终端后该标签页在采样周期内消失，首个标签页保留 |
+| 隔离原生 GUI：浮窗不误关 | 第三个标签页为“终端＋侧栏”后再浮出一个 pane；关闭普通终端后标签页保留，只剩侧栏与浮窗 |
+| 隔离原生 GUI：停用回归 | 停用后侧栏全部关闭，剩余标签页保留 |
+| 侧栏代码级套件 | `python3 tests/agent_validation.py --luau /tmp/luau743/luau`：51 条断言通过 |
+| 既有工具代码级套件 | `python3 tests/code_validation.py --luau /tmp/luau743/luau`：42 个场景通过 |
+| Luau 编译 | `/tmp/luau743/luau-compile --null lib/agents.luau` 通过 |
+
+原生探针脚本与日志位于 `/tmp/kiku-orphan-probe/`（`probe.py`、`run3.log`），使用私有窗口／daemon 与控制 socket，验证后已关闭。未运行完整集成、远程或 Linux 回归；`pane_closed` 立即路径与采样兜底共用同一判定，探针未区分二者触发时刻。
+
+## 侧栏紧凑行距与组头点击折叠（2026-10-23）
+
+### 实现
+
+- `lib/agent_block.luau`：组头动作用例 `toggle` 改为自定义名 `fold`。Tern 的 `toggle` 是自带展开动作，只翻转 `collapsible` 的 card/section，普通 row 收不到事件，所以此前点击组头无反应。事件 id 不再截取最后一个点之后的片段（会话分组键本身含点，如 `s0.4`），改为按完整键做后缀匹配；子行键的 `~h`/`~d`/`~m` 后缀仍先剥离。
+- `lib/style.luau`：对 `.sf-main[data-surface="plugin.kiku.agents"]` 覆盖 `--sf-block-gap: 2px` 与 `padding: 4px 0`；卡片内边距 6→4px、块内行距 6→1px、上下外边距 4→0、圆角 10→9px；组头内边距 6/2→3/1px，仅保留 2px 上边距。卡片按 `width: calc(100% - 20px)` 收回缩进占用的宽度，避免右侧被裁。
+- `tests/agent_code.luau`：新增组头动作名断言、点击折叠／展开、以及含点会话键（`s0.4` 配 `main.2.s0.4`）的折叠回归。
+
+### 已执行验证
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 侧栏代码级套件 | `python3 tests/agent_validation.py --luau /tmp/luau743/luau`：55 条断言通过 |
+| 隔离原生 GUI：行距 | 私有配置／daemon／控制 socket；组头高 24→20px，两行卡片 50→41px，块间距 24→2px，卡片 x=36、宽 272.3px、右缘与容器 308.3px 对齐（不再裁切） |
+| 隔离原生 GUI：组头点击 | 点击组头后该组分组的 2 张卡片隐藏、字符由 ▾ 变 ▸，再次点击恢复 7 个节点；点击卡片行切换到目标 session（`two`） |
+| 隔离原生 GUI：状态保持 | 折叠后切换会话再切回，同一侧栏仍为 ▸；新会话的自有侧栏按自身状态显示 |
+| 既有工具代码级套件 | `python3 tests/code_validation.py --luau /tmp/luau743/luau`：42 个场景通过 |
+| Luau 编译 | `lib/agent_block.luau`、`lib/style.luau` 通过 |

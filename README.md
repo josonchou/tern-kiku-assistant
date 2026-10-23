@@ -2,7 +2,7 @@
 
 仓库名称：`tern-kiku-assistant`。稳定插件 ID 为 `kiku`；本地目录和远端仓库名称不因本说明而变更。本插件目前只支持 macOS/Linux 本机操作，不支持远程环境；远程功能留待后续统一实现。
 
-Kiku 助手在 Tern 中创建、发现和管理 Git 工作树，并安全关闭对应的标签页工作环境；提供按标签页与启动目录复用的 lazygit 与临时终端画中画，并为主题色激活 block 描边。
+Kiku 助手在 Tern 中创建、发现和管理 Git 工作树，并安全关闭对应的标签页工作环境；提供按标签页与启动目录复用的 lazygit 与临时终端画中画、按会话与标签页汇总 Agent 状态的侧栏，并为主题色激活 block 描边。
 
 ## 安装
 
@@ -64,11 +64,41 @@ tern plugin link ~/Workspace/tern-kiku-assistant
     "git": "",
     "lazygit": "",
     "realpath": ""
+  },
+  "agentsSidebar": {
+    "columns": 34,
+    "sampleMs": 1000,
+    "readMs": 500,
+    "visibleRows": 30,
+    "showModel": true,
+    "toggleKeybinding": "ctrl+b>shift+a",
+    "nextKeybinding": "ctrl+b>a",
+    "staleRecentMs": 120000,
+    "staleIdleMs": 3600000,
+    "staleOldMs": 86400000
   }
 }
 ```
 
 路径留空时使用本机 `PATH`。`defaultPath`、`keybinding` 和 `manageKeybinding` 的说明见下方“配置”。
+
+## Agent 侧栏
+
+**Kiku：切换 Agent 侧栏**（默认 **Ctrl+B → Shift+A**）在本机每个标签页左侧打开或关闭侧栏；**Kiku：跳到下一个需要关注的 Agent**（默认 **Ctrl+B → A**）依次聚焦“等待输入”或“完成未读”的 Agent。快捷键可在 `agentsSidebar` 配置中覆盖，不抢占裸 `Esc`／`Ctrl+C`。
+
+- 侧栏不显示标题或计数栏，直接展示会话树。列表覆盖全部会话与标签页的**所有窗格**：Agent、普通 shell，以及 Git／File／Board 等原生 block；侧栏自身与 Carly 不列出。按 host（存在多个 host 时）→ session 分组；同一 session 下的所有窗格同层并排，不按标签页分组。组头可折叠；每个窗格是**一张带浅背景与描边的圆角块**：块头是图标、标题与状态，块内缩进显示工作树目录与分支，有模型时再显示一行模型。行距按侧栏用途收紧：块内三行紧贴、块与块之间只留 2px、组头上下各留少量空隙，不再沿用 Tern 的 16px 区块间隔。点击块内任意一行都跳转；侧栏的选中态跟随 Tern 当前聚焦的 block，而不是侧栏自己的内部状态。
+- Agent 使用 Tern 的五种状态；普通 shell 显示“运行中／就绪／已退出”，其他原生 block 显示“面板”。工作中的 Agent 行以旋转字形脉冲与主题色区分。
+- 保留 host／session 分组，组的位置不再随成员状态或活动时间跳动；只在组内按“等待输入 > 工作中 > 完成未读 > 空闲 > 已退出”排序，同状态按最近活动时间排序。
+- 热度沿用 2 分钟／1 小时／24 小时分档：标题从近期的淡绿、普通文字色逐步转为中性灰。热度只影响标题颜色；不额外分组、不自动删除。行距、内边距等紧凑度属于独立的外观要求（见上一条），不随热度变化。
+- 完成状态一直保留到该 Agent 所在标签页成为当前标签页或该窗格获得焦点；“等待输入”只在 Agent 恢复工作后清除。
+- 侧栏内 `j`/`k` 移动并跳过分组头，`Enter` 跳转，`←`/`→` 或 `h`/`l` 折叠／展开分组；鼠标点击组头同样折叠／展开，组头的 ▾/▸ 与计数保持不变。点击窗格行跳转。跳转会切换到目标 session，必要时先切换 host。
+- 侧栏只注入本机 host 的标签页。远程会话的 Agent 仍可显示并跳转，但远程标签页不会出现侧栏（需要在该机器安装本插件）。
+- 窗口半部每 1 秒采样、Block 每 500 ms 读取，完成提示最迟约 1.5 秒出现；点击跳转约 0.5 秒。
+- 新建侧栏时以布局树最左上方的普通窗格为锚点，不再跟随当前焦点；已有侧栏不自动归位或重设宽度。侧栏仍是普通分屏，复杂上下布局不保证整列通高，原生移动和 zoom 仍可改变其位置或可见性。
+- 初始宽度约 34 列：Tern 不提供窗格列数，插件在创建时按经验收缩一次，之后可自由拖动分隔线。
+- 标签页里除侧栏外的最后一个块被关闭后，侧栏不保留空标签页：插件会关闭该侧栏，标签页随之消失；仍有浮窗或其他块时保持标签页。
+- 运行态（模型、已见、完成、活动时间、侧栏 pane 登记、意图序号）写入 `tern.kv`；用户可调项在 `config.json`。
+- **卸载插件前先执行“切换 Agent 侧栏”停用**，关闭已登记的侧栏 Block；未停用就卸载会留下 Tern 原生的“块类型不存在”占位视图。
 
 ## 工作树使用与安全
 
@@ -149,6 +179,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 - `manageKeybinding`：管理 worktree 的独立快捷键，格式相同；空字符串表示不绑定，仍可从命令面板运行。
 - `lazygitKeybinding`、`terminalKeybinding`、`hideToolKeybinding`、`endToolKeybinding`：对应快捷工具的可配置快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>q`、`ctrl+b>shift+q`。
 - `executables.git`、`executables.lazygit`、`executables.realpath`：对应程序的本机可执行文件路径；留空或路径不可用时从本机 `PATH` 回退查找。Git、lazygit、realpath 各按依赖门控对应功能，不会自动安装程序。
+- `agentsSidebar`：Agent 侧栏配置。`columns` 是目标列数（只影响新建侧栏，之后尊重拖动）；`sampleMs`／`readMs` 是窗口采样与 Block 读取间隔；`visibleRows` 是列表最大可见行；`showModel` 控制工作树标签后是否附加模型；`toggleKeybinding`／`nextKeybinding` 对应两个动作；`staleRecentMs`／`staleIdleMs`／`staleOldMs` 是 2 分钟、1 小时、24 小时三档，必须递增。
 - 原有配置字段仍按原语义读取，新增字段采用默认值；不必将示例完整复制到已有配置中。未知字段或字段类型错误会明确报错，并阻止新工具启动，不会静默使用默认配置。
 
 修改后在 Tern 命令面板执行 **Reload plugins**。Tern 用户 `keybinds` 可以绑定动作 `plugin.kiku.create_worktree`；用户设置优先于插件快捷键。如果插件快捷键与 Tern 内置键位冲突，Tern 会忽略该绑定，命令面板入口仍可使用。macOS 的 `cmd+alt+w` 已用于关闭标签页。

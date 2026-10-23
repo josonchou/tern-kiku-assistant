@@ -1,0 +1,866 @@
+-- Window half: sample Tern's agents, mirror a display model into kv and act on
+-- the sidebar's intents. The sidebar Block itself is registered by host.luau.
+local tern = require("tern")
+local view = require("./agent_view")
+
+local M = {}
+
+local config
+local loadError
+local timerRunning = false
+local intentRunning = false
+local injecting = false
+local pendingBuild = false
+local state
+local schedule
+
+local function now()
+    return tern.now()
+end
+
+local function isNull(value)
+    return value == nil or value == tern.json.null
+end
+
+local function readKv(key, fallback)
+    local ok, value = pcall(tern.kv.get, key)
+    if not ok or type(value) ~= "table" or isNull(value) then
+        return fallback
+    end
+    return value
+end
+
+local function writeKv(key, value)
+    pcall(tern.kv.set, key, value)
+end
+
+local loaded = false
+
+local function resetState()
+    state = {
+        enabled = false,
+        lastSignature = nil,
+        seq = 0,
+        activity = {},
+        seen = {},
+        done = {},
+        cache = {},
+        registry = {},
+        rows = {},
+        lastIntent = 0,
+        lastFocusTarget = nil,
+    }
+end
+
+--- kv reads happen off the window load path: the entry has a 50 ms budget
+--- and the plugin's other setup already uses part of it.
+local function loadState()
+    if loaded then
+        return
+    end
+    loaded = true
+    state.activity = readKv(view.KEYS.activity, {})
+    state.seen = readKv(view.KEYS.seen, {})
+    state.done = readKv(view.KEYS.done, {})
+    state.registry = readKv(view.KEYS.panes, {})
+    local handled = readKv(view.KEYS.handled, {})
+    state.lastIntent = tonumber(handled.seq) or 0
+    local ok, stored = pcall(tern.kv.get, view.KEYS.enabled)
+    state.enabled = ok and stored == true
+end
+
+
+local AGENT_DEFAULTS = {
+    columns = 34, sampleMs = 1000, readMs = 500, visibleRows = 30,
+    showModel = true,
+    toggleKeybinding = "ctrl+b>shift+a", nextKeybinding = "ctrl+b>a",
+    staleRecentMs = 120000, staleIdleMs = 3600000, staleOldMs = 86400000,
+}
+
+--- A stale window VM or an older config shape must not break sampling.
+local function normaliseSettings()
+    if type(config.agentsSidebar) ~= "table" then
+        config.agentsSidebar = {}
+    end
+    for key, value in pairs(AGENT_DEFAULTS) do
+        if type(config.agentsSidebar[key]) ~= type(value) then
+            config.agentsSidebar[key] = value
+        end
+    end
+end
+
+local function settings()
+    return config.agentsSidebar
+end
+
+local function localHostId(cx)
+    for _, host in ipairs(cx.hosts:list()) do
+        if host.kind == "local" then
+            return host.id
+        end
+    end
+    return nil
+end
+
+local function maps(cx)
+    local panes, tabs, sessions, hosts = {}, {}, {}, {}
+    for _, pane in ipairs(cx.session:panes()) do
+        panes[pane.pane] = pane
+    end
+    for _, tab in ipairs(cx.session:tabs()) do
+        tabs[tab.id] = tab
+    end
+    for _, session in ipairs(cx.sessions:list()) do
+        sessions[session.id] = session
+    end
+    for _, host in ipairs(cx.hosts:list()) do
+        hosts[host.id] = host
+    end
+    return panes, tabs, sessions, hosts
+end
+
+local function repoEntry(cx, cwd, hostId, localHost)
+    if not cwd or cwd == "" or hostId ~= localHost then
+        return nil
+    end
+    local cached = state.cache[cwd]
+    if cached and (cached.pending or (cached.at or 0) + 300000 > now()) then
+        return cached
+    end
+    cached = cached or {}
+    cached.pending = true
+    state.cache[cwd] = cached
+    cx.git:repo(cwd):next(function(repo, err, nextCx)
+        cached.pending = nil
+        cached.at = now()
+        if repo and not err then
+            cached.root, cached.branch = repo.root, repo.branch
+        else
+            cached.failed = true
+        end
+        if nextCx then
+            schedule(nextCx)
+        end
+    end)
+    return cached
+end
+
+local function paneTitle(pane, agent)
+    if pane and pane.title and pane.title ~= "" then
+        return pane.title
+    end
+    if agent and not isNull(agent.command) and tostring(agent.command) ~= "" then
+        return view.basename(tostring(agent.command))
+    end
+    if pane then
+        return pane.block or pane.kind or "Pane"
+    end
+    return "Pane"
+end
+
+local function paneIcon(pane, agent)
+    if agent then
+        return view.icon(agent.command)
+    end
+    local kind = pane and pane.kind
+    if kind == "terminal" or kind == "agent" then
+        return "terminal"
+    end
+    if kind == "git" then
+        return "branch"
+    end
+    if kind == "board" then
+        return "cards"
+    end
+    if kind == "file" then
+        return "file-code"
+    end
+    if kind == "browser" then
+        return "globe"
+    end
+    return "puzzle"
+end
+
+local function shellStatus(pane)
+    if pane.exited then
+        return "exited"
+    end
+    if pane.busy or pane.running then
+        return "working"
+    end
+    return "idle"
+end
+
+local function paneValue(status, agent, pane)
+    if agent then
+        return view.LABEL[status] or ""
+    end
+    if status == "working" then
+        return "运行中"
+    end
+    if status == "exited" then
+        return "已退出"
+    end
+    if pane and (pane.kind == "terminal" or pane.kind == "agent") then
+        return "就绪"
+    end
+    return "面板"
+end
+
+local function entryFor(cx, pane, agent, tabs, sessions, hosts, localHost)
+    local tabId = pane.tab or cx.session:tab_of(pane.pane)
+    if not tabId then
+        return nil
+    end
+    local tab = tabs[tabId]
+    if not tab then
+        return nil
+    end
+    local session = sessions[tab.session]
+    if not session then
+        return nil
+    end
+    local host = hosts[session.host]
+    local hostId = session.host
+    local key = tostring(pane.pane)
+    local status
+    if agent then
+        status = view.status(agent.state, state.done[key], state.seen[key])
+    else
+        status = shellStatus(pane)
+    end
+    local at = (state.activity[key] or {}).at or now()
+    if at > now() then
+        at = now()
+    end
+    local tier
+    if status == "working" or status == "waiting_input" then
+        tier = "normal"
+    else
+        tier = view.tier(at, now(), settings())
+    end
+    local cwd = agent and agent.cwd or pane.cwd
+    local repo = repoEntry(cx, cwd, hostId, localHost)
+    local model = nil
+    if agent and settings().showModel and not isNull(agent.model) and tostring(agent.model) ~= "" then
+        model = tostring(agent.model)
+    end
+    return {
+        kind = "agent",
+        id = "a" .. tostring(pane.pane),
+        pane = pane.pane,
+        host = hostId,
+        hostName = host and host.name or "本机",
+        session = session.id,
+        sessionName = session.name,
+        tab = tab.id,
+        label = paneTitle(pane, agent),
+        detail = view.worktreeLabel(cwd, repo, nil, false),
+        model = model,
+        value = paneValue(status, agent, pane),
+        status = status,
+        rank = view.rank(status),
+        tone = view.rowTone(status, tier),
+        icon = paneIcon(pane, agent),
+        tier = tier,
+        at = at,
+        is_agent = agent ~= nil,
+    }
+end
+
+local function better(a, b)
+    if a.rank ~= b.rank then
+        return a.rank < b.rank
+    end
+    if (a.at or 0) ~= (b.at or 0) then
+        return (a.at or 0) > (b.at or 0)
+    end
+    return tostring(a.label or "") < tostring(b.label or "")
+end
+
+local function buildRows(entries)
+    local byHost = {}
+    for _, entry in ipairs(entries) do
+        local host = byHost[entry.host] or { rows = {}, sessions = {} }
+        byHost[entry.host] = host
+        table.insert(host.rows, entry)
+        local session = host.sessions[entry.session] or { rows = {}, name = entry.sessionName }
+        host.sessions[entry.session] = session
+        table.insert(session.rows, entry)
+    end
+
+    local hosts = {}
+    for hostId, host in pairs(byHost) do
+        host.id, host.hostName = hostId, host.rows[1].hostName
+        table.insert(hosts, host)
+    end
+    -- Keep groups anchored; activity only reorders entries within a session.
+    table.sort(hosts, function(a, b) return a.id < b.id end)
+
+    local multiHost = #hosts > 1
+    local rows = {}
+    for _, host in ipairs(hosts) do
+        local hostPath = { "h" .. tostring(host.id) }
+        if multiHost then
+            table.insert(rows, {
+                kind = "group", id = hostPath[1], level = 1,
+                label = host.hostName, count = #host.rows, path = hostPath,
+            })
+        end
+        local sessions = {}
+        for sessionId, session in pairs(host.sessions) do
+            session.id, session.sessionName = sessionId, session.rows[1].sessionName
+            table.insert(sessions, session)
+        end
+        table.sort(sessions, function(a, b) return a.id < b.id end)
+        for _, session in ipairs(sessions) do
+            local sessionPath = { "s" .. tostring(host.id) .. "." .. tostring(session.id) }
+            if multiHost then
+                table.insert(sessionPath, 1, hostPath[1])
+            end
+            table.insert(rows, {
+                kind = "group", id = sessionPath[#sessionPath], level = 2,
+                label = session.sessionName, count = #session.rows, path = sessionPath,
+            })
+            table.sort(session.rows, better)
+            for _, entry in ipairs(session.rows) do
+                local path = {}
+                for _, part in ipairs(sessionPath) do table.insert(path, part) end
+                entry.path = path
+                table.insert(rows, entry)
+            end
+        end
+    end
+    return rows
+end
+
+local function signature(rows, counts, modelFocused, modelSidebar)
+    local parts = {}
+    for _, row in ipairs(rows) do
+        table.insert(parts, table.concat({
+            row.id, row.kind, row.status or "", row.label or "", row.detail or "",
+            row.value or "", row.icon or "", row.tone or "", row.tier or "",
+            tostring(row.count or 0),
+        }, "\31"))
+    end
+    local head = table.concat({
+        "w=" .. tostring(counts.working or 0),
+        "i=" .. tostring(counts.waiting_input or 0),
+        "d=" .. tostring(counts.done or 0),
+        "m=" .. tostring(counts.idle or 0),
+        "x=" .. tostring(counts.exited or 0),
+    }, ",")
+    return head .. "\30f" .. tostring(modelFocused) .. "\30s" .. tostring(modelSidebar)
+        .. "\30" .. table.concat(parts, "\30")
+end
+
+local function writeSeenActivity()
+    writeKv(view.KEYS.seen, state.seen)
+    writeKv(view.KEYS.done, state.done)
+    writeKv(view.KEYS.activity, state.activity)
+end
+
+--- A tab whose only surviving block is the sidebar has nothing left to show;
+--- close that pane so Tern drops the tab instead of leaving it behind.
+local function closeOrphanTabs(cx)
+    local counts, sidebars = {}, {}
+    for _, pane in ipairs(cx.session:panes()) do
+        local tab = pane.tab
+        if tab then
+            counts[tab] = (counts[tab] or 0) + 1
+            if pane.block == "kiku.agents" then
+                sidebars[tab] = pane.pane
+            end
+        end
+    end
+    local closed = false
+    for tab, count in pairs(counts) do
+        local pane = sidebars[tab]
+        if count == 1 and pane then
+            state.registry[tostring(pane)] = nil
+            pcall(function() cx.layout:close(pane) end)
+            closed = true
+        end
+    end
+    if closed then
+        writeKv(view.KEYS.panes, state.registry)
+    end
+end
+
+local function build(cx)
+    local live = state.enabled
+    if live then
+        pcall(closeOrphanTabs, cx)
+    end
+    local panes, tabs, sessions, hosts = maps(cx)
+    local localHost = localHostId(cx)
+    local focused = cx.session:focused()
+    local focusedPane = focused and panes[focused]
+    local sidebarFocus = nil
+    if focusedPane and focusedPane.block == "kiku.agents" then
+        sidebarFocus = focused
+    elseif focused then
+        state.lastFocusTarget = focused
+    end
+    local focusTarget = state.lastFocusTarget
+    local visibleTab = focused and cx.session:tab_of(focused) or nil
+    local stamp = now()
+    local entries = {}
+    local active = {}
+    local dirty = false
+
+    local agentByPane = {}
+    for _, agent in ipairs(cx.agents:list() or {}) do
+        agentByPane[agent.pane] = agent
+    end
+    for _, pane in ipairs(cx.session:panes()) do
+        local agent = agentByPane[pane.pane]
+        local sidebar = pane.block == "kiku.agents"
+        if not sidebar and pane.kind ~= "carly" then
+            local entry = entryFor(cx, pane, agent, tabs, sessions, hosts, localHost)
+            if entry then
+                active[tostring(pane.pane)] = true
+                local key = tostring(pane.pane)
+                local previous = state.activity[key]
+                local title = pane.title or ""
+                local cwd = agent and agent.cwd or pane.cwd
+                if not previous
+                    or previous.state ~= entry.status
+                    or previous.title ~= title
+                    or previous.cwd ~= cwd then
+                    if agent and previous and previous.state == "working" and entry.status == "idle" then
+                        state.done[key] = state.done[key] or stamp
+                    end
+                    state.activity[key] = { at = stamp, state = entry.status, title = title, cwd = cwd }
+                    dirty = true
+                end
+                if agent and visibleTab and entry.tab == visibleTab
+                    and (state.done[key] or 0) > (state.seen[key] or 0) then
+                    state.seen[key] = stamp
+                    dirty = true
+                end
+                table.insert(entries, entry)
+            end
+        end
+    end
+
+    for key in pairs(state.activity) do
+        if not active[key] then
+            state.activity[key] = nil
+            state.seen[key] = nil
+            state.done[key] = nil
+            dirty = true
+        end
+    end
+
+    local rows = buildRows(entries)
+    state.rows = rows
+
+    local displayCounts = {}
+    for _, entry in ipairs(entries) do
+        displayCounts[entry.status] = (displayCounts[entry.status] or 0) + 1
+    end
+    local sig = signature(rows, displayCounts, focusTarget, sidebarFocus)
+    if live and sig ~= state.lastSignature then
+        state.lastSignature = sig
+        state.seq = state.seq + 1
+        writeKv(view.KEYS.model, {
+            seq = state.seq,
+            updated = stamp,
+            readMs = settings().readMs,
+            visibleRows = settings().visibleRows,
+            rows = rows,
+            counts = displayCounts,
+            focused = focusTarget,
+            sidebar = sidebarFocus,
+        })
+    end
+    if live and dirty then
+        writeSeenActivity()
+    end
+    return rows
+end
+
+schedule = function(cx)
+    if pendingBuild then
+        return
+    end
+    pendingBuild = true
+    tern.timer(60, function(nextCx)
+        pendingBuild = false
+        if nextCx and state.enabled then
+            local ok, err = pcall(build, nextCx)
+            if not ok then
+                tern.log.error("Kiku agents build failed:", tostring(err))
+            end
+        end
+    end)
+end
+
+local function tick(cx)
+    if not state.enabled then
+        timerRunning = false
+        return
+    end
+    if cx then
+        local ok, err = pcall(build, cx)
+        if not ok then
+            tern.log.error("Kiku agents sample failed:", tostring(err))
+        end
+        local handled = readKv(view.KEYS.handled, {})
+        if (tonumber(handled.seq) or 0) > state.lastIntent then
+            state.lastIntent = tonumber(handled.seq) or state.lastIntent
+        end
+    end
+    tern.timer(settings().sampleMs, tick)
+end
+
+local function startSampling()
+    if timerRunning then
+        return
+    end
+    timerRunning = true
+    tern.timer(settings().sampleMs, tick)
+end
+
+local function jump(cx, pane, hostId, sessionId)
+    if not cx.session:pane(pane) then
+        return false
+    end
+    local host = cx.hosts:current()
+    if hostId and host and host.id ~= hostId then
+        pcall(function() cx.hosts:switch(hostId) end)
+    end
+    local session = cx.sessions:current()
+    if sessionId and session and session.id ~= sessionId then
+        pcall(function() cx.sessions:switch(sessionId) end)
+    end
+    pcall(function() cx.layout:focus(pane) end)
+    return true
+end
+
+local function processIntent(cx)
+    local intent = readKv(view.KEYS.intent, nil)
+    if not intent then
+        return
+    end
+    local seq = tonumber(intent.seq) or 0
+    if seq <= state.lastIntent then
+        return
+    end
+    local pane = tonumber(intent.pane)
+    if not pane then
+        return
+    end
+    if not cx.session:pane(pane) then
+        -- Another window may own this pane; leave the intent for it.
+        return
+    end
+    state.lastIntent = seq
+    jump(cx, pane, tonumber(intent.host), tonumber(intent.session))
+    writeKv(view.KEYS.handled, { seq = seq })
+end
+
+local function intentTick(cx)
+    if not state.enabled then
+        intentRunning = false
+        return
+    end
+    if cx then
+        pcall(processIntent, cx)
+    end
+    tern.timer(settings().readMs, intentTick)
+end
+
+local function startIntents()
+    if intentRunning then
+        return
+    end
+    intentRunning = true
+    tern.timer(settings().readMs, intentTick)
+end
+
+local function sidebarInTab(panes, tabId)
+    for _, pane in ipairs(panes) do
+        if pane.tab == tabId and pane.block == "kiku.agents" then
+            return pane
+        end
+    end
+    return nil
+end
+
+local function anchorOf(cx, tabId)
+    local layout = cx.session:layout(tabId)
+    if not layout then
+        return nil
+    end
+    -- Use the leading tiled leaf; focus may be nested on the right or floating.
+    local function leaf(tree)
+        if not tree then
+            return nil
+        end
+        if tree.pane then
+            return tree.pane
+        end
+        return leaf(tree[1]) or leaf(tree[2])
+    end
+    return leaf(layout.root)
+end
+
+local function applyWidth(cx, pane)
+    local columns = tonumber(settings().columns) or 0
+    if columns <= 10 then
+        return
+    end
+    -- Tern has no pane column count and resize moves "about" the requested
+    -- cells, so the split is clamped to its minimum first and widened after
+    -- the layout settles. The exact width remains user-draggable.
+    pcall(function() cx.layout:resize(pane, "right", -1000) end)
+    local grow = math.max(1, math.floor((columns - 8) / 1.5))
+    tern.timer(80, function(nextCx)
+        if nextCx then
+            pcall(function() nextCx.layout:resize(pane, "right", grow) end)
+        end
+    end)
+end
+
+local function persistRegistry()
+    writeKv(view.KEYS.panes, state.registry)
+end
+
+local function ensureSidebars(cx)
+    if not state.enabled or injecting then
+        return
+    end
+    injecting = true
+    local ok, err = pcall(function()
+        local localHost = localHostId(cx)
+        if not localHost then
+            return
+        end
+        local panes = cx.session:panes()
+        local live = {}
+        for _, pane in ipairs(panes) do
+            live[pane.pane] = true
+        end
+        for key, record in pairs(state.registry) do
+            local pane = tonumber(key) and cx.session:pane(tonumber(key))
+            if not pane or pane.block ~= "kiku.agents" or not live[tonumber(key)] then
+                state.registry[key] = nil
+            end
+        end
+        local sessions = {}
+        for _, session in ipairs(cx.sessions:list()) do
+            sessions[session.id] = session
+        end
+        for _, tab in ipairs(cx.session:tabs()) do
+            local session = sessions[tab.session]
+            local existing = sidebarInTab(panes, tab.id)
+            if session and session.host == localHost and existing then
+                state.registry[tostring(existing.pane)] = {
+                    host = localHost, session = tab.session, tab = tab.id,
+                }
+            elseif session and session.host == localHost then
+                local anchor = anchorOf(cx, tab.id)
+                if anchor and anchor ~= 0 then
+                    local pane = cx.layout:split(anchor, "left", { block = "kiku.agents" }, { focus = false })
+                    if pane then
+                        state.registry[tostring(pane)] = {
+                            host = localHost, session = tab.session, tab = tab.id,
+                        }
+                        applyWidth(cx, pane)
+                    end
+                end
+            end
+        end
+        persistRegistry()
+    end)
+    injecting = false
+    if not ok then
+        tern.log.error("Kiku agents injection failed:", tostring(err))
+    end
+end
+
+local function closeSidebars(cx)
+    local panes = {}
+    for _, pane in ipairs(cx.session:panes()) do
+        panes[pane.pane] = pane
+    end
+    for key in pairs(state.registry) do
+        local id = tonumber(key)
+        local pane = id and panes[id]
+        if pane and pane.block == "kiku.agents" then
+            pcall(function() cx.layout:close(id) end)
+        end
+    end
+    state.registry = {}
+    persistRegistry()
+end
+
+local function enable(cx)
+    if loadError then
+        cx:toast("error", "Kiku Agent 侧栏配置错误", loadError)
+        return
+    end
+    state.enabled = true
+    state.lastSignature = nil
+    writeKv(view.KEYS.enabled, true)
+    ensureSidebars(cx)
+    build(cx)
+    startSampling()
+    startIntents()
+    cx:toast("info", "已启用 Agent 侧栏", "左侧栏列出所有会话与标签页的 Agent。")
+end
+
+local function disable(cx)
+    state.enabled = false
+    writeKv(view.KEYS.enabled, false)
+    closeSidebars(cx)
+    writeKv(view.KEYS.model, nil)
+    cx:toast("info", "已停用 Agent 侧栏")
+end
+
+local function nextAttention(cx)
+    -- The jump command works with the sidebar closed: sample now instead of
+    -- relying on a model that only the sampling loop writes.
+    build(cx)
+    local candidates, agents = {}, 0
+    for _, row in ipairs(state.rows or {}) do
+        if row.kind == "agent" then
+            agents = agents + 1
+            if row.status == "waiting_input" or row.status == "done" then
+                table.insert(candidates, row)
+            end
+        end
+    end
+    if #candidates == 0 then
+        if agents == 0 then
+            cx:toast("info", "未发现 Agent", "当前窗口中还没有可识别的 Agent 窗格。")
+        else
+            cx:toast("info", "没有需要关注的 Agent", "现有 Agent 都在工作或空闲。")
+        end
+        return
+    end
+    local focused = cx.session:focused()
+    local start = 1
+    for index, row in ipairs(candidates) do
+        if row.pane == focused then
+            start = index % #candidates + 1
+            break
+        end
+    end
+    local target = candidates[start]
+    jump(cx, target.pane, target.host, target.session)
+end
+
+local function activate(cx)
+    loadState()
+    if not state.enabled then
+        return
+    end
+    ensureSidebars(cx)
+    build(cx)
+    startSampling()
+    startIntents()
+end
+
+function M.register(cfg, err)
+    config = cfg
+    loadError = err
+    normaliseSettings()
+    resetState()
+
+    tern.command({
+        id = "toggle_agents_sidebar", title = "Kiku：切换 Agent 侧栏", group = "Kiku 助手",
+        keys = { config.agentsSidebar.toggleKeybinding },
+        run = function(cx)
+            loadState()
+            if state.enabled then
+                disable(cx)
+            else
+                enable(cx)
+            end
+        end,
+    })
+    tern.command({
+        id = "next_agent_attention", title = "Kiku：跳到下一个需要关注的 Agent", group = "Kiku 助手",
+        keys = { config.agentsSidebar.nextKeybinding },
+        run = function(cx)
+            loadState()
+            nextAttention(cx)
+        end,
+    })
+
+    tern.on("window_start", function(cx)
+        activate(cx)
+    end)
+    tern.on("focus", function(_ev, cx)
+        if not state.enabled then
+            return
+        end
+        schedule(cx)
+        ensureSidebars(cx)
+    end)
+    tern.on("agent_finished", function(ev, cx)
+        if not state.enabled or not ev then
+            return
+        end
+        local key = tostring(ev.pane)
+        state.done[key] = now()
+        local activity = state.activity[key] or {}
+        activity.at = now()
+        activity.state = ev.result
+        state.activity[key] = activity
+        schedule(cx)
+    end)
+    tern.on("title", function(_ev, cx)
+        if state.enabled then
+            schedule(cx)
+        end
+    end)
+    tern.on("cwd", function(_ev, cx)
+        if state.enabled then
+            schedule(cx)
+        end
+    end)
+    tern.on("tab_created", function(_ev, cx)
+        if state.enabled then
+            ensureSidebars(cx)
+            schedule(cx)
+        end
+    end)
+    tern.on("pane_created", function(_ev, cx)
+        if state.enabled then
+            ensureSidebars(cx)
+        end
+    end)
+    -- A reload does not replay window_start, so resume from a timer.
+    tern.timer(120, function(cx)
+        if cx then
+            activate(cx)
+        end
+    end)
+
+    tern.on("pane_closed", function(ev, cx)
+        if not ev then
+            return
+        end
+        local key = tostring(ev.pane)
+        local known = state.registry[key] ~= nil
+        state.registry[key] = nil
+        state.activity[key] = nil
+        state.seen[key] = nil
+        state.done[key] = nil
+        if known then
+            persistRegistry()
+        end
+        if state.enabled then
+            if cx then
+                pcall(closeOrphanTabs, cx)
+            end
+            schedule(cx)
+        end
+    end)
+end
+
+return M
