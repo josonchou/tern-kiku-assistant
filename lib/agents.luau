@@ -73,7 +73,7 @@ end
 
 
 local AGENT_DEFAULTS = {
-    columns = 34, sampleMs = 1000, readMs = 100, visibleRows = 30,
+    columns = 34, sampleMs = 1000, readMs = 40, visibleRows = 30,
     showModel = true,
     toggleKeybinding = "ctrl+b>shift+a", nextKeybinding = "ctrl+b>a",
     previousKeybinding = "",
@@ -612,6 +612,30 @@ local function rowForPane(pane)
     return nil
 end
 
+-- Block 只有 BlockCx（无 pick/prompt）：关闭风险确认与对象选择框都在这里，
+-- 用 WindowCx 执行，避免在有未保存内容时静默丢掉一次关闭请求。
+local function closeTarget(workCx, pane)
+    local original = workCx.session:focused()
+    state.internalFocus = { pane = pane }
+    local ok = pcall(function()
+        workCx.layout:focus(pane)
+        workCx:command("close_pane")
+        if original and original ~= pane and workCx.session:pane(original) then
+            workCx.layout:focus(original)
+        end
+    end)
+    state.internalFocus = nil
+    if not ok or workCx.session:pane(pane) then
+        pcall(build, workCx)
+        return
+    end
+    local key = tostring(pane)
+    state.activity[key], state.seen[key], state.done[key] = nil, nil, nil
+    writeSeenActivity()
+    pcall(closeOrphanTabs, workCx)
+    pcall(build, workCx)
+end
+
 local function processClose(cx, intent, pane)
     local target = cx.session:pane(pane)
     local row = rowForPane(pane)
@@ -626,28 +650,97 @@ local function processClose(cx, intent, pane)
         and tonumber(intent.session) == row.session and tonumber(intent.tab) == row.tab
         and tab == row.tab and session == row.session
     if not valid then pcall(build, cx); return end
-    local original = cx.session:focused()
-    state.internalFocus = { pane = pane }
-    local ok = pcall(function()
-        cx.layout:focus(pane)
-        cx:command("close_pane")
-        if original and original ~= pane and cx.session:pane(original) then
-            cx.layout:focus(original)
-        end
-    end)
-    state.internalFocus = nil
-    if not ok or cx.session:pane(pane) then
-        pcall(build, cx)
+    if not view.isRisky(row) then
+        closeTarget(cx, pane)
         return
     end
-    local key = tostring(pane)
-    state.activity[key], state.seen[key], state.done[key] = nil, nil, nil
-    writeSeenActivity()
-    pcall(closeOrphanTabs, cx)
-    pcall(build, cx)
+    cx:pick({ placeholder = view.confirmationText(row), action = "确认", items = {
+        { label = "取消", id = "cancel", current = true },
+        { label = "关闭窗格并结束程序", id = "confirm", icon = "x" },
+    } }):next(function(item, err, nextCx)
+        if err or not item or not nextCx or item.id ~= "confirm" then return end
+        -- 确认期间环境可能变化，重新核验再执行。
+        local stillThere = nextCx.session:pane(pane)
+        local stillRow = rowForPane(pane)
+        if not stillThere or not stillRow or stillRow.host ~= row.host
+            or stillRow.session ~= row.session or stillRow.tab ~= row.tab then
+            pcall(build, nextCx)
+            return
+        end
+        closeTarget(nextCx, pane)
+    end)
 end
 
-local processToolIntent
+local processToolIntent = false
+
+local function showDetails(cx, row)
+    local items = {
+        { label = "标题：" .. tostring(row.label or "") },
+        { label = "位置：" .. view.location(row) },
+        { label = "目录：" .. tostring(row.cwd or "未知") },
+        { label = "分支：" .. tostring(row.detail or "未知") },
+        { label = "模型：" .. tostring(row.model or "未知") },
+        { label = "返回", current = true },
+    }
+    cx:pick({ placeholder = "完整信息（返回关闭）", items = items })
+end
+
+local function processActions(cx, intent)
+    local rows = {}
+    for _, row in ipairs(state.rows or {}) do
+        if row.kind == "agent" then table.insert(rows, row) end
+    end
+    if #rows == 0 then
+        cx:toast("info", "没有可操作对象", "当前窗口还没有可识别的窗格。")
+        return
+    end
+    local localHost = localHostId(cx)
+    local items = {}
+    for _, row in ipairs(rows) do
+        table.insert(items, {
+            label = view.objectSummary(row),
+            detail = tostring(row.cwd or "目录未知"),
+            icon = row.icon,
+            current = row.pane == tonumber(intent.pane),
+            row = row,
+        })
+    end
+    cx:pick({ placeholder = "选择操作对象（不会跳转）", items = items }):next(function(item, err, nextCx)
+        if err or not item or not item.row or not nextCx then return end
+        local row = item.row
+        local choices = {}
+        for _, choice in ipairs(view.actionChoices(row, row.host == localHost)) do
+            table.insert(choices, {
+                label = choice.label,
+                detail = choice.detail,
+                id = choice.id,
+            })
+        end
+        nextCx:pick({ placeholder = view.objectSummary(row), items = choices })
+            :next(function(action, actionErr, actionCx)
+                if actionErr or not action or not actionCx then return end
+                if action.id == "details" then
+                    showDetails(actionCx, row)
+                    return
+                end
+                local cwd = view.absoluteCwd(row)
+                if row.host ~= localHostId(actionCx) then
+                    actionCx:toast("error", "无法启动", "该对象不属于本机，仅支持本机操作。")
+                    return
+                end
+                if not cwd then
+                    actionCx:toast("error", "无法启动", "对象目录未知或不是绝对路径。")
+                    return
+                end
+                processToolIntent(actionCx, {
+                    seq = tonumber(intent.seq) or 0,
+                    act = "tool", tool = action.id, cwd = cwd,
+                    pane = row.pane, host = row.host, session = row.session, tab = row.tab,
+                })
+            end)
+    end)
+end
+
 local function processIntent(cx)
     local intent = readKv(view.KEYS.intent, nil)
     if not intent then return end
@@ -663,6 +756,10 @@ local function processIntent(cx)
     if latest.act == "tool" then
         processToolIntent(cx, latest)
         pcall(build, cx)
+        return
+    end
+    if latest.act == "actions" then
+        processActions(cx, latest)
         return
     end
     if not pane or not workPane(cx, pane) then

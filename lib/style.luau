@@ -92,6 +92,26 @@ M.agentSidebar = [[
 .sf-text[data-role="kiku.detail"] {
     padding-left: 22px;
 }
+/* 关闭行不能嵌在可跳转的标题行里（Tern 把点击交给最外层可点节点），
+   用绝对定位放回标题行右侧，卡片高度与单行布局保持不变。 */
+.sf-col[data-role="kiku.pane"] {
+    position: relative;
+}
+.sf-row[data-role="kiku.close"] {
+    position: absolute;
+    top: 3px;
+    right: 6px;
+}
+.sf-col[data-role="kiku.pane"] > .sf-row:first-child {
+    padding-right: 22px;
+}
+.sf-row[data-role="kiku.control"] {
+    padding: 1px 6px;
+    border-radius: 6px;
+}
+.sf-row[data-role="kiku.control"]:hover {
+    background-color: var(--l1);
+}
 ]]
 
 return M

@@ -95,47 +95,15 @@ local function jump(row)
     if row and row.kind == "agent" then intent("jump", row) end
 end
 
-local function closeRow(row, cx)
-    local function request()
-        intent("close", row)
-    end
-    if not view.isRisky(row) then request(); return end
-    local message = view.confirmationText(row)
-    cx:pick({ placeholder = message, items = {
-        { label = "取消", id = "cancel", current = true },
-        { label = "关闭窗格", id = "confirm" },
-    } }):next(function(item)
-        if item and item.id == "confirm" then request() end
-    end)
+-- Block 只有 BlockCx（无 pick/prompt）：这里只写意图，风险确认与选择框
+-- 由窗口半部用 WindowCx 执行，避免在有未保存内容时静默失败。
+local function closeRow(row)
+    if row and row.kind == "agent" then intent("close", row) end
 end
 
-local function openActions(st, cx)
-    local rows = {}
-    for _, row in ipairs(agentRows(st)) do table.insert(rows, {
-        label = view.objectSummary(row), id = row.id, row = row,
-    }) end
-    cx:pick({ placeholder = "选择操作对象（不会跳转）", items = rows }):next(function(item, err, nextCx)
-        if err or not item or not item.row then return end
-        st.actionTarget = item.row.id
-        nextCx:render()
-        local row = item.row
-        local isLocal = row.hostName == "本机"
-        local choices = view.actionChoices(row, isLocal)
-        local cwd = view.absoluteCwd(row)
-        for _, choice in ipairs(choices) do
-            if choice.id ~= "details" and choice.detail then choice.disabled = true end
-        end
-        nextCx:pick({ placeholder = view.objectSummary(row), items = choices }):next(function(action, actionErr, actionCx)
-            if actionErr or not action then return end
-            if action.id == "details" then
-                actionCx:pick({ placeholder = view.details(row), items = {
-                    { label = "返回", id = "back", current = true },
-                } })
-            elseif cwd and isLocal then
-                intent("tool", row, { tool = action.id, cwd = cwd })
-            end
-        end)
-    end)
+local function openActions(st)
+    local row = rowById(agentRows(st), st.sel)
+    if row then intent("actions", row) end
 end
 
 local function ensureSelection(st)
@@ -217,7 +185,9 @@ local function paneBlock(st, row, selectedPane)
     end
     local title = textNode(row.label or "", nil, true)
     title.p.role = "kiku.heat." .. (row.tier or "normal")
-    local close = textNode(view.closeButtonText(st.sel == row.id), "muted", nil, true)
+    -- Tern 只对 row/col 派发 actions；text 上的点击会冒泡成卡片跳转。
+    local closeLabel = textNode(view.closeButtonText(st.sel == row.id), "muted", nil, true)
+    local close = tern.ui.row({ closeLabel })
     close.p.key = row.id .. "~x"
     close.p.role = "kiku.close"
     close.p.shrink = 0
@@ -226,11 +196,11 @@ local function paneBlock(st, row, selectedPane)
         tern.ui.node("icon", { name = row.icon, tone = row.tone or view.TONE[row.status] or "muted" }),
         title, textNode(value, style, nil, true),
         textNode(view.selectionMark(st.sel == row.id, row.status == "waiting_input" or row.status == "done"), "muted", nil, true),
-        close,
     })
     head.p.key = row.id .. "~h"
     head.p.actions = { click = "jump" }
-    local children = { head }
+    -- Tern 把点击交给最外层可点节点，关闭行不能嵌在可跳转的标题行里。
+    local children = { head, close }
     if row.detail and row.detail ~= "" then
         local line = textNode(row.detail, textStyleFor(row))
         line.p.key = row.id .. "~d"
@@ -371,10 +341,12 @@ local definition = {
             end
         end
         local controls = {}
-        local attention = textNode(st.mode == "attention" and "完整树" or "关注", nil, nil, true)
+        local attention = tern.ui.row({ textNode(st.mode == "attention" and "完整树" or "关注", nil, nil, true) })
         attention.p.key, attention.p.actions = "agents-attention", { click = "toggle_attention" }
-        local actions = textNode("操作", nil, nil, true)
+        attention.p.role = "kiku.control"
+        local actions = tern.ui.row({ textNode("操作", nil, nil, true) })
         actions.p.key, actions.p.actions = "agents-actions", { click = "show_actions" }
+        actions.p.role = "kiku.control"
         controls = { attention, actions }
         local blocks = {}
         for _, row in ipairs(rows) do
@@ -391,7 +363,7 @@ local definition = {
 
     key = function(st, key, cx)
         local name = key.name
-        if name == "o" then openActions(st, cx); return true end
+        if name == "o" then openActions(st); return true end
         if name == "a" then
             local saved = tern.kv.get(view.KEYS.view)
             local mode = view.viewMode(saved, cx.pane) == "tree" and "attention" or "tree"
@@ -471,7 +443,7 @@ local definition = {
 
     event = function(st, ev, cx)
         local act = ev and ev.act
-        if act == "show_actions" then openActions(st, cx); return end
+        if act == "show_actions" then openActions(st); return end
         if act == "toggle_attention" then
             local saved = tern.kv.get(view.KEYS.view)
             local mode = view.viewMode(saved, cx.pane) == "tree" and "attention" or "tree"
@@ -482,7 +454,7 @@ local definition = {
         local row = rowForEvent(st, ev.id)
         if not row then return end
         if act == "fold" then toggle(st, row.id); cx:render(); return end
-        if act == "close" and row.kind == "agent" then closeRow(row, cx); return end
+        if act == "close" and row.kind == "agent" then closeRow(row); return end
         if act == "jump" and row.kind == "agent" then st.sel = row.id; jump(row); cx:render() end
     end,
 

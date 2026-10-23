@@ -25,6 +25,8 @@ function M.recordVisit(history, pane, workPane, internal)
     if not workPane or internal then return end
     if history.visits[#history.visits] ~= pane then history.visits[#history.visits + 1] = pane end
     history.index = #history.visits
+    -- 新的真实访问把“返回”指回上一个位置，而不是延续上一次往返方向。
+    history.direction = -1
 end
 function M.previousVisit(history, isValid)
     local index, direction = history.index, history.direction or -1

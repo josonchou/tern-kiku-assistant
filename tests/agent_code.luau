@@ -107,6 +107,13 @@ return function(view, block, tern, state, cx)
     view.recordVisit(invalidHistory, "C", true, false)
     eq(view.previousVisit(invalidHistory, function(pane) return pane ~= "B" end),
         "A", "history skips invalid target")
+    -- 新访问后“返回”回到紧邻的上一个位置，而不是延续上一次往返。
+    local revisited = view.newHistory()
+    view.recordVisit(revisited, "A", true, false)
+    view.recordVisit(revisited, "B", true, false)
+    eq(view.previousVisit(revisited, function() return true end), "A", "first back goes to A")
+    view.recordVisit(revisited, "C", true, false)
+    eq(view.previousVisit(revisited, function() return true end), "B", "new visit re-points back to B")
     eq(view.rank("unknown"), 4, "rank fallback")
 
     -- Staleness tiers.
@@ -143,19 +150,21 @@ return function(view, block, tern, state, cx)
     eq(pane.p.tone, "accent", "first pane selected")
     eq(textOf(pane.c[1].c[2]), "等审批的中文标题", "pane label")
     eq(textOf(pane.c[1].c[3]), "等待输入", "pane value")
-    eq(textOf(pane.c[2]), "仓库 · main", "worktree line")
-    eq(textOf(pane.c[3]), "deepseek", "model line")
-    eq(#byKey(list, "a12").c, 2, "no model line without a model")
+    -- 卡片子节点：标题行、关闭行、详情行、模型行。
+    eq(textOf(pane.c[3]), "仓库 · main", "worktree line")
+    eq(textOf(pane.c[4]), "deepseek", "model line")
+    eq(#byKey(list, "a12").c, 3, "head, close and detail without a model")
 
     -- j/k move across pane blocks only while the sidebar itself is focused.
     st.model.sidebar = 1
-    local closeSelected = pane.c[1].c[5]
-    local closeUnselected = byKey(list, "a12").c[1].c[5]
+    local closeSelected = pane.c[2]
+    local closeUnselected = byKey(list, "a12").c[2]
     eq(closeSelected.p.role, "kiku.close", "close action is a separate node")
     eq(closeSelected.p.shrink, 0, "close action has fixed width")
     eq(closeUnselected.p.shrink, closeSelected.p.shrink, "placeholder reserves same width")
-    eq(textOf(closeSelected), "×", "selected close action appears")
-    eq(textOf(closeUnselected), " ", "unselected close placeholder")
+    -- 关闭控件是可点击行（Tern 不对 text 派发 actions），文本在子节点。
+    eq(textOf(closeSelected.c[1]), "×", "selected close action appears")
+    eq(textOf(closeUnselected.c[1]), " ", "unselected close placeholder")
     st.sel = "a11"
     ok(def.key(st, { name = "j" }, cx), "j handled")
     eq(byKey(blocks(def.view(st, cx)), "a12").p.tone, "accent", "j selects next pane")
@@ -291,6 +300,13 @@ return function(view, block, tern, state, cx)
     eq(state.kv["agents.intent"].jump, nil, "close event does not write jump")
     state.kv["agents.intent"] = nil
     ok(def.key(closeState, { name = "o" }, eventCx), "operation picker key")
-    eq(state.kv["agents.intent"], nil, "object selection does not write jump")
+    -- Block 没有 pick：操作入口只写 actions 意图，选择框由窗口半部执行。
+    eq(state.kv["agents.intent"].act, "actions", "operation entry writes actions intent")
+    local selectedRow
+    for _, row in ipairs(closeModel.rows) do
+        if row.id == closeState.sel then selectedRow = row end
+    end
+    eq(state.kv["agents.intent"].pane, selectedRow.pane, "operation entry targets the selected pane")
+    eq(state.kv["agents.intent"].jump, nil, "operation entry does not jump")
     return checks
 end

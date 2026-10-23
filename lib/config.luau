@@ -4,7 +4,7 @@ local M = {}
 local agentDefaults = {
     columns = 34,
     sampleMs = 1000,
-    readMs = 100,
+    readMs = 40,
     visibleRows = 30,
     showModel = true,
     toggleKeybinding = "ctrl+b>shift+a",
@@ -43,7 +43,7 @@ local function validateAgents(value)
     end
     assert(merged.columns >= 0 and merged.columns <= 500, "agentsSidebar.columns 超出范围")
     assert(merged.sampleMs >= 200 and merged.sampleMs <= 60000, "agentsSidebar.sampleMs 超出范围")
-    assert(merged.readMs >= 100 and merged.readMs <= 60000, "agentsSidebar.readMs 超出范围")
+    assert(merged.readMs >= 40 and merged.readMs <= 60000, "agentsSidebar.readMs 超出范围")
     assert(merged.visibleRows >= 5 and merged.visibleRows <= 200, "agentsSidebar.visibleRows 超出范围")
     assert(merged.staleRecentMs > 0 and merged.staleRecentMs < merged.staleIdleMs
         and merged.staleIdleMs < merged.staleOldMs, "agentsSidebar 陈旧阈值必须递增")
