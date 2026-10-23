@@ -9,6 +9,7 @@ local agentDefaults = {
     showModel = true,
     toggleKeybinding = "ctrl+b>shift+a",
     nextKeybinding = "ctrl+b>a",
+    previousKeybinding = "",
     staleRecentMs = 120000,
     staleIdleMs = 3600000,
     staleOldMs = 86400000,

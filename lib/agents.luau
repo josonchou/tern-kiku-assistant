@@ -76,6 +76,7 @@ local AGENT_DEFAULTS = {
     columns = 34, sampleMs = 1000, readMs = 100, visibleRows = 30,
     showModel = true,
     toggleKeybinding = "ctrl+b>shift+a", nextKeybinding = "ctrl+b>a",
+    previousKeybinding = "",
     staleRecentMs = 120000, staleIdleMs = 3600000, staleOldMs = 86400000,
 }
 
@@ -573,7 +574,7 @@ local function confirmFocus(cx, pane)
         end
         state.pendingFocus = nil
     end
-    local internal = state.internalFocus and state.internalFocus.pane == pane
+    local internal = state.internalFocus ~= nil
     local eligible = workPane(cx, pane)
     if not internal and eligible then
         view.recordVisit(state.history, pane, true, false)
@@ -604,6 +605,49 @@ local function jump(cx, pane, hostId, _sessionId, internal, seq)
     return true
 end
 
+local function rowForPane(pane)
+    for _, row in ipairs(state.rows or {}) do
+        if row.pane == pane then return row end
+    end
+    return nil
+end
+
+local function processClose(cx, intent, pane)
+    local target = cx.session:pane(pane)
+    local row = rowForPane(pane)
+    local tab = target and (target.tab or cx.session:tab_of(pane))
+    local session
+    if tab then
+        for _, item in ipairs(cx.session:tabs()) do
+            if item.id == tab then session = item.session; break end
+        end
+    end
+    local valid = target and row and tonumber(intent.host) == row.host
+        and tonumber(intent.session) == row.session and tonumber(intent.tab) == row.tab
+        and tab == row.tab and session == row.session
+    if not valid then pcall(build, cx); return end
+    local original = cx.session:focused()
+    state.internalFocus = { pane = pane }
+    local ok = pcall(function()
+        cx.layout:focus(pane)
+        cx:command("close_pane")
+        if original and original ~= pane and cx.session:pane(original) then
+            cx.layout:focus(original)
+        end
+    end)
+    state.internalFocus = nil
+    if not ok or cx.session:pane(pane) then
+        pcall(build, cx)
+        return
+    end
+    local key = tostring(pane)
+    state.activity[key], state.seen[key], state.done[key] = nil, nil, nil
+    writeSeenActivity()
+    pcall(closeOrphanTabs, cx)
+    pcall(build, cx)
+end
+
+local processToolIntent
 local function processIntent(cx)
     local intent = readKv(view.KEYS.intent, nil)
     if not intent then return end
@@ -612,11 +656,50 @@ local function processIntent(cx)
     local seq = tonumber(latest.seq) or 0
     local pane = tonumber(latest.pane)
     state.lastIntent = seq
+    if latest.act == "close" then
+        if pane then processClose(cx, latest, pane) else pcall(build, cx) end
+        return
+    end
+    if latest.act == "tool" then
+        processToolIntent(cx, latest)
+        pcall(build, cx)
+        return
+    end
     if not pane or not workPane(cx, pane) then
         pcall(build, cx)
         return
     end
     jump(cx, pane, tonumber(latest.host), tonumber(latest.session), false, seq)
+end
+processToolIntent = function(cx, intent)
+    local pane = tonumber(intent.pane)
+    local cwd = intent.cwd
+    if intent.tool == "omp" then
+        local host, session = cx.hosts:current(), cx.sessions:current()
+        local target = pane and cx.session:pane(pane)
+        local row = pane and rowForPane(pane)
+        if host.kind ~= "local" or host.id ~= tonumber(intent.host)
+            or session.id ~= tonumber(intent.session)
+            or not target or not row or tonumber(intent.host) ~= row.host
+            or tonumber(intent.session) ~= row.session or tonumber(intent.tab) ~= row.tab
+            or target.cwd ~= cwd or type(cwd) ~= "string" or cwd:sub(1, 1) ~= "/" then
+            cx:toast("error", "无法打开 omp", "对象已变化或工作目录缺失。")
+            return
+        end
+        local original = cx.session:focused()
+        local ok, tab = pcall(function() return cx.layout:new_tab({ cwd = cwd }) end)
+        if not ok or not tab then cx:toast("error", "无法打开 omp", tostring(tab)); return end
+        if cx.session:focused() == original then pcall(function() cx.layout:focus(tab) end) end
+    elseif intent.tool == "terminal" or intent.tool == "lazygit" then
+        local ok, tools = pcall(require, "./tools")
+        if ok and tools.openObject then
+            tools.openObject(cx, intent)
+        else
+            cx:toast("error", "无法打开工具", "工具启动模块不可用。")
+        end
+    else
+        pcall(build, cx)
+    end
 end
 
 local function intentTick(cx)
@@ -846,6 +929,16 @@ function M.register(cfg, err)
         run = function(cx)
             loadState()
             nextAttention(cx)
+        end,
+    })
+    tern.command({
+        id = "previous_agent_pane", title = "Kiku：返回上一个工作窗格", group = "Kiku 助手",
+        keys = config.agentsSidebar.previousKeybinding ~= ""
+            and { config.agentsSidebar.previousKeybinding } or {},
+        run = function(cx)
+            loadState()
+            local pane = M.previousVisit(cx)
+            if pane then jump(cx, pane, nil, nil, false) end
         end,
     })
 

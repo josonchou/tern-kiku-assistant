@@ -54,7 +54,7 @@ local function requestValid(cx, request)
     local pane = sourcePane(cx, request.pane)
     return host.kind == "local" and host.id == request.host
         and cx.sessions:current().id == request.session
-        and cx.session:focused() == request.pane
+        and (request.explicit or cx.session:focused() == request.pane)
         and pane ~= nil and pane.cwd == request.cwd
         and (pane.tab or cx.session:tab_of(request.pane)) == request.tab
 end
@@ -120,7 +120,23 @@ local function focusTool(cx, tool)
     return displayTool(cx, tool, request)
 end
 
-local function ownerFor(cx)
+local function ownerFor(cx, explicit)
+    if explicit then
+        local pane = sourcePane(cx, explicit.pane)
+        local tab = pane and (pane.tab or cx.session:tab_of(explicit.pane))
+        if not pane or pane.cwd ~= explicit.cwd or tab ~= explicit.tab then
+            return nil, "对象窗格已变化或目录缺失。"
+        end
+        local session = cx.sessions:current()
+        local host = cx.hosts:current()
+        if session.id ~= explicit.session or host.id ~= explicit.host then
+            return nil, "对象不属于当前可操作的本机会话。"
+        end
+        return {
+            host = explicit.host, hostKind = host.kind, session = explicit.session,
+            pane = explicit.pane, cwd = explicit.cwd, tab = explicit.tab,
+        }
+    end
     local host = cx.hosts:current()
     local session = cx.sessions:current()
     local focused = cx.session:focused()
@@ -147,7 +163,7 @@ end
 
 
 local function presentTool(cx, tool)
-    focusTool(cx, tool)
+    if not (tool.request and tool.request.explicit) then focusTool(cx, tool) end
     if tool.finish then tool.finish() end
 end
 
@@ -275,8 +291,7 @@ local function create(cx, owner, token, finish, kind, requestedPane, programs)
     local focused = cx.session:focused()
     local source = sourcePane(cx, owner.pane)
     if host.id ~= owner.host or host.kind ~= "local" or session.id ~= owner.session
-        or focused ~= requestedPane or not source or source.cwd ~= owner.cwd
-        or (source.tab or cx.session:tab_of(owner.pane)) ~= owner.tab
+        or (not owner.explicit and focused ~= requestedPane) or not source or source.cwd ~= owner.cwd
         or not owner.anchor or not cx.session:pane(owner.anchor) then
         if programs then lazygitLaunch.cleanup(programs.gitDirectory) end
         finish()
@@ -386,7 +401,7 @@ local function openForOwner(cx, kind, owner, requestedPane)
     local existing = tools[key]
     if existing and liveTool(cx, existing) then
         existing.request = owner
-        focusTool(cx, existing)
+        if not owner.explicit then focusTool(cx, existing) end
         return
     end
     if existing then removeTool(existing, true) end
@@ -404,7 +419,7 @@ local function openForOwner(cx, kind, owner, requestedPane)
             if not tokenCx then finish(); return end
             if tokenCx.hosts:current().id ~= owner.host
                 or tokenCx.sessions:current().id ~= owner.session
-                or tokenCx.session:focused() ~= requestedPane then
+                or (not owner.explicit and tokenCx.session:focused() ~= requestedPane) then
                 finish()
                 tokenCx:toast("error", "Kiku 助手来源已变化", "未创建工具；请从当前终端重新打开。")
                 return
@@ -523,13 +538,14 @@ local function openForOwner(cx, kind, owner, requestedPane)
 end
 
 
-local function open(cx, kind)
+local function open(cx, kind, explicitOwner)
     if tern.runtime.os ~= "macos" and tern.runtime.os ~= "linux" then
         cx:toast("error", "Kiku 工具仅支持 macOS / Linux 本机。")
         return
     end
-    local requestedPane = cx.session:focused()
-    local owner, err = ownerFor(cx)
+    local requestedPane = explicitOwner and explicitOwner.pane or cx.session:focused()
+    local owner, err = explicitOwner, nil
+    if not owner then owner, err = ownerFor(cx) end
     if not owner or owner.hostKind ~= "local" then
         cx:toast("error", "无法打开工具", err or "当前来源不是本机窗格。")
         return
@@ -552,6 +568,26 @@ local function open(cx, kind)
         return
     end
     start(cx)
+end
+function M.openObject(cx, intent)
+    local host = cx.hosts:current()
+    local session = cx.sessions:current()
+    local paneId = tonumber(intent.pane)
+    local pane = paneId and sourcePane(cx, paneId)
+    local tab = pane and (pane.tab or cx.session:tab_of(paneId))
+    if (tern.runtime.os ~= "macos" and tern.runtime.os ~= "linux")
+        or host.kind ~= "local" or host.id ~= tonumber(intent.host)
+        or session.id ~= tonumber(intent.session) or not pane
+        or tab ~= tonumber(intent.tab)
+        or type(intent.cwd) ~= "string" or intent.cwd:sub(1, 1) ~= "/"
+        or pane.cwd ~= intent.cwd then
+        cx:toast("error", "无法打开工具", "对象已变化；远程或缺失目录不允许本机执行。")
+        return
+    end
+    open(cx, intent.tool, {
+        host = host.id, hostKind = host.kind, session = session.id,
+        pane = paneId, cwd = intent.cwd, tab = tab, explicit = true,
+    })
 end
 
 -- Tern drops a picture-in-picture tool from focus to glance when the window
