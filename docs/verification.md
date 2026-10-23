@@ -663,3 +663,69 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 | 隔离原生 GUI：状态保持 | 折叠后切换会话再切回，同一侧栏仍为 ▸；新会话的自有侧栏按自身状态显示 |
 | 既有工具代码级套件 | `python3 tests/code_validation.py --luau /tmp/luau743/luau`：42 个场景通过 |
 | Luau 编译 | `lib/agent_block.luau`、`lib/style.luau` 通过 |
+
+## Agent 侧栏导航、关闭与对象操作（2026-10-23）
+
+环境：macOS arm64、Tern 0.9.5（2863c37）、Luau `/tmp/luau743/luau`。所有原生验证使用私有 `TERN_CONFIG_DIR`、私有 daemon socket、`--control /tmp/…/c.sock` 与临时目录；实例与目录均已在结束后关闭清理，未触碰用户日常 Tern。桌面处于锁屏状态，`NativeWindow.check_desktop()` 未通过，因此直接 `start()` 并用离屏 `ctl shot` 取图。
+
+### 代码级
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `luau-analyze lib/*.luau tests/agents_code.luau` | 无错误；仅既有 `lib/tool_identity.luau:100` 的 table `#` 警告 |
+| `python3 tests/agent_validation.py --luau /tmp/luau743/luau` | 93 条断言通过 |
+| `python3 tests/agents_validation.py --luau /tmp/luau743/luau` | 41 条断言通过（独立 fake tern/cx harness，驱动真实 `lib/agents.luau`） |
+
+新增断言覆盖：最新意图优先且旧 seq 无效、同 seq 不重复、内部聚焦不进历史与已见、A→B→C 往返、新访问重置返回方向、失效目标跳过、关闭身份不匹配或目标消失时不关闭、缺少 cwd／远程对象拒绝、关闭手势只写 `close` 意图不写 `jump`、操作入口写 `actions` 意图。
+
+### 切换延迟
+
+场景：三个跨标签页／跨会话的工作窗格 A/B/C，各带一份侧栏。计时从发出操作到 `state.focused.id` 等于目标；`ctl click` 控制通道往返约 12–14 ms，`ctl key` 更低。
+
+| 入口 | 样本 | min | median | P95 | max | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 鼠标点击卡片 | 30 | 27.1 ms | 108.3 ms | 123.0 ms | 124.6 ms | 达标 |
+| Enter | 30 | 23.6 ms | 76.8 ms | 120.6 ms | 125.7 ms | 达标 |
+| 返回命令（原始） | 30 | 489.0 ms | 510.3 ms | 527.2 ms | 528.0 ms | 含控制通道 |
+| 返回命令（扣除基线） | 30 | — | 24.0 ms | 40.8 ms | 41.8 ms | 基线为 `plugins run` 空转 486.4 ms |
+| 关注入口 | — | — | — | — | — | 未测：无法产生真实 `waiting_input`／未读完成 Agent |
+
+- 合格线 P95 ≤ 150 ms、最大 ≤ 250 ms；点击、Enter、返回均满足。改动前同样场景的点击基线为 431–493 ms（12 次），瓶颈是 500 ms 的意图轮询。
+- 快速连续 20 轮（每轮两次连续点击不同目标）：20/20 最终焦点等于最后一次操作，无回跳。
+- 切换前后侧栏 pane id、窗格几何与折叠状态完全一致，未重建、未重置。
+
+### 定向关闭
+
+| 场景 | 实际结果 |
+| --- | --- |
+| 空闲终端 pane 点 `×` | 目标与所在标签页消失；state 轮询测得 94.7 ms；焦点留在原处，其他侧栏身份不变 |
+| 未保存 file pane 点 `×` | 先出现插件确认框，默认选中「取消」 |
+| 插件确认选「取消」 | 目标仍在、dirty 仍为 true、磁盘内容未变 |
+| 插件确认后 | 出现原生 `Save changes to unsaved-e2e.txt?`（Save／Don't Save／Cancel） |
+| 原生选 Cancel | 目标保留、dirty 保持、磁盘未变、焦点仍在侧栏 |
+| 原生选 Don't Save | 目标关闭、磁盘仍是原文；未删除任何文件、工作树或分支 |
+
+关闭成功后活动／已见／完成记录被清理；最后一个内容块关闭时沿用既有孤儿侧栏清理。
+
+### 交互可用性修复
+
+实测发现两处会导致功能静默失效的问题并已修复：
+
+1. `BlockCx` 没有 `pick`／`prompt`，原先在 Block 内实现的关闭确认、对象选择与详情全部无效。已改为 Block 只写意图，窗口半部用 `WindowCx` 执行。
+2. Tern 只对 `row`／`col` 派发 `actions`：`text` 节点的点击会冒泡到卡片并触发跳转。关闭控件与底部入口已改为可点击行；关闭行移出可跳转标题行，用绝对定位回到标题行右侧，卡片高度仍为 41 px。
+
+### U5 限制（未完全达成）
+
+- `section.tn-pane` 只暴露 class（`tn-pane on multi`／`tn-pane dim multi`），无 `data-*` 身份属性；主窗口没有 web view；Tern 的 CSS 解析器不接受 `:has`。
+- 用 `.sf-main` 的 `z-index` 覆盖父级 `::after`：实测描边仍在且卡片层级被破坏（`u5-zindex.png`）。
+- 结论：仅用插件 CSS 无法只对 Agent 侧栏隐藏强描边。当前只在侧栏聚焦时加 1 px `--fg` 16% 顶线（`u5-final-*.png`），强外框保留。这是与规范 U5 的已知差距，需要上游提供可选择的 pane 身份标记。
+
+### 证据
+
+`.scratch/agent-sidebar-actions/evidence/`：`e2e-tree.png`（完整树与 `×`）、`e2e-attention.png`（关注空态）、`e2e-actions.png`（对象选择）、`e2e-details2.png`（详情）、`u5-*.png`（描边对照与限制）、`baseline.json`（改动前点击基线）。
+
+### 未验证
+
+- 关注入口的真实跳转延迟与跨 host 切换（无可用远程 host）。
+- Linux、远程实机、多窗口并发。
+- 关闭期间仍然存在的极短内部聚焦是否产生可见闪烁：本次只验证了最终焦点与状态；逐帧画面未录制。

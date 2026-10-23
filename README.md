@@ -93,7 +93,10 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 - 完成状态一直保留到该 Agent 所在标签页成为当前标签页或该窗格获得焦点；“等待输入”只在 Agent 恢复工作后清除。
 - 侧栏内 `j`/`k` 移动并跳过分组头，`Enter` 跳转，`←`/`→` 或 `h`/`l` 折叠／展开分组；鼠标点击组头同样折叠／展开，组头的 ▾/▸ 与计数保持不变。点击窗格行跳转。跳转会切换到目标 session，必要时先切换 host。
 - 侧栏只注入本机 host 的标签页。远程会话的 Agent 仍可显示并跳转，但远程标签页不会出现侧栏（需要在该机器安装本插件）。
-- 窗口半部每 1 秒采样、Block 每 500 ms 读取，完成提示最迟约 1.5 秒出现；点击跳转约 0.5 秒。
+- 窗口半部每 1 秒采样、Block 每 400 ms 读取；点击/Enter/关注/返回四类跳转共用同一「核验目标 → 切换 → 确认到达」路径，意图轮询默认 40 ms。隔离实测（macOS，控制通道开销已计入/扣除）见 `docs/verification.md`。
+- 每张窗格卡片右侧有独立的 **× 关闭**入口，与跳转区域分开：空闲窗格直接关闭；运行中、等待输入或状态未知时先弹默认取消的风险确认。确认后仍走 Tern 原生关闭，未保存内容继续由原生「保存／不保存／取消」保护。关闭成功后清理关注与访问历史；失败保留条目，不误报成功，也不删除工作树、目录或分支。
+- 底部固定 **关注** 与 **操作** 两个入口（也可用 `a` / `o`）。**关注**切换紧凑视图，只列「等待输入」与「完成未读」，不受树折叠影响，空态可切回完整树；模式按各自侧栏分别记住，跳到其他标签页不强制切换。**操作**显示当前对象并可改选（不会跳转），再提供新 omp、临时终端、lazygit 与「查看详情」；新 omp 在对象所属会话新建标签页，临时终端与 lazygit 沿用既有实例复用与安全规则，均只支持本机对象，目录未知或远程对象会说明原因。
+- **Kiku：返回上一个工作窗格**记录本次运行中当前窗口的真实访问历史（含原生点击与快捷键，不含侧栏与内部临时聚焦）。A→B→C 后返回到 B，再返回到 C；失效目标跳过。默认不绑定快捷键，可在 `agentsSidebar.previousKeybinding` 配置，命令面板始终可用。
 - 新建侧栏时以布局树最左上方的普通窗格为锚点，不再跟随当前焦点；已有侧栏不自动归位或重设宽度。侧栏仍是普通分屏，复杂上下布局不保证整列通高，原生移动和 zoom 仍可改变其位置或可见性。
 - 初始宽度约 34 列：Tern 不提供窗格列数，插件在创建时按经验收缩一次，之后可自由拖动分隔线。
 - 标签页里除侧栏外的最后一个块被关闭后，侧栏不保留空标签页：插件会关闭该侧栏，标签页随之消失；仍有浮窗或其他块时保持标签页。
@@ -179,7 +182,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 - `manageKeybinding`：管理 worktree 的独立快捷键，格式相同；空字符串表示不绑定，仍可从命令面板运行。
 - `lazygitKeybinding`、`terminalKeybinding`、`hideToolKeybinding`、`endToolKeybinding`：对应快捷工具的可配置快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>q`、`ctrl+b>shift+q`。
 - `executables.git`、`executables.lazygit`、`executables.realpath`：对应程序的本机可执行文件路径；留空或路径不可用时从本机 `PATH` 回退查找。Git、lazygit、realpath 各按依赖门控对应功能，不会自动安装程序。
-- `agentsSidebar`：Agent 侧栏配置。`columns` 是目标列数（只影响新建侧栏，之后尊重拖动）；`sampleMs`／`readMs` 是窗口采样与 Block 读取间隔；`visibleRows` 是列表最大可见行；`showModel` 控制工作树标签后是否附加模型；`toggleKeybinding`／`nextKeybinding` 对应两个动作；`staleRecentMs`／`staleIdleMs`／`staleOldMs` 是 2 分钟、1 小时、24 小时三档，必须递增。
+- `agentsSidebar`：Agent 侧栏配置。`columns` 是目标列数（只影响新建侧栏，之后尊重拖动）；`sampleMs`／`readMs` 是窗口采样与 Block 读取间隔；`visibleRows` 是列表最大可见行；`showModel` 控制工作树标签后是否附加模型；`toggleKeybinding`／`nextKeybinding` 对应两个动作；`staleRecentMs`／`staleIdleMs`／`staleOldMs` 是 2 分钟、1 小时、24 小时三档，必须递增；`previousKeybinding` 是“返回上一个工作窗格”的快捷键，空字符串表示只用命令面板。
 - 原有配置字段仍按原语义读取，新增字段采用默认值；不必将示例完整复制到已有配置中。未知字段或字段类型错误会明确报错，并阻止新工具启动，不会静默使用默认配置。
 
 修改后在 Tern 命令面板执行 **Reload plugins**。Tern 用户 `keybinds` 可以绑定动作 `plugin.kiku.create_worktree`；用户设置优先于插件快捷键。如果插件快捷键与 Tern 内置键位冲突，Tern 会忽略该绑定，命令面板入口仍可使用。macOS 的 `cmd+alt+w` 已用于关闭标签页。
