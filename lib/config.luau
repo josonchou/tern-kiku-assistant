@@ -1,23 +1,11 @@
 local tern = require("tern")
 local M = {}
 
-local agentDefaults = {
-    columns = 34,
-    sampleMs = 1000,
-    readMs = 40,
-    visibleRows = 30,
-    showModel = true,
-    toggleKeybinding = "ctrl+b>shift+a",
-    nextKeybinding = "ctrl+b>a",
-    previousKeybinding = "",
-    staleRecentMs = 120000,
-    staleIdleMs = 3600000,
-    staleOldMs = 86400000,
-}
+local view = require("./agent_view")
 
 local function copyAgents()
     local copy = {}
-    for key, value in pairs(agentDefaults) do
+    for key, value in pairs(view.AGENT_DEFAULTS) do
         copy[key] = value
     end
     return copy
@@ -26,7 +14,7 @@ end
 local function validateAgents(value)
     assert(type(value) == "table" and value ~= tern.json.null, "agentsSidebar 必须是 JSON 对象")
     for key, item in pairs(value) do
-        local default = agentDefaults[key]
+        local default = view.AGENT_DEFAULTS[key]
         assert(default ~= nil, "未知配置项：agentsSidebar." .. tostring(key))
         if type(default) == "boolean" then
             assert(type(item) == "boolean", "agentsSidebar." .. key .. " 必须是布尔值")

@@ -314,6 +314,14 @@ local function rowForEvent(st, evId)
     return found
 end
 
+local function toggleAttention(st, cx)
+    local saved = tern.kv.get(view.KEYS.view)
+    local mode = view.viewMode(saved, cx.pane) == "tree" and "attention" or "tree"
+    tern.kv.set(view.KEYS.view, view.setViewMode(saved, cx.pane, mode))
+    st.mode = mode
+    cx:render()
+end
+
 local definition = {
     init = function(cx, _args, saved)
         local st = { model = nil, seq = nil, sel = nil, collapsed = {}, tick = 0, pulse = 0 }
@@ -365,11 +373,7 @@ local definition = {
         local name = key.name
         if name == "o" then openActions(st); return true end
         if name == "a" then
-            local saved = tern.kv.get(view.KEYS.view)
-            local mode = view.viewMode(saved, cx.pane) == "tree" and "attention" or "tree"
-            tern.kv.set(view.KEYS.view, view.setViewMode(saved, cx.pane, mode))
-            st.mode = mode
-            cx:render()
+            toggleAttention(st, cx)
             return true
         end
         local index, found = currentIndex(st)
@@ -445,10 +449,7 @@ local definition = {
         local act = ev and ev.act
         if act == "show_actions" then openActions(st); return end
         if act == "toggle_attention" then
-            local saved = tern.kv.get(view.KEYS.view)
-            local mode = view.viewMode(saved, cx.pane) == "tree" and "attention" or "tree"
-            tern.kv.set(view.KEYS.view, view.setViewMode(saved, cx.pane, mode))
-            cx:render()
+            toggleAttention(st, cx)
             return
         end
         local row = rowForEvent(st, ev.id)

@@ -72,20 +72,13 @@ local function loadState()
 end
 
 
-local AGENT_DEFAULTS = {
-    columns = 34, sampleMs = 1000, readMs = 40, visibleRows = 30,
-    showModel = true,
-    toggleKeybinding = "ctrl+b>shift+a", nextKeybinding = "ctrl+b>a",
-    previousKeybinding = "",
-    staleRecentMs = 120000, staleIdleMs = 3600000, staleOldMs = 86400000,
-}
 
 --- A stale window VM or an older config shape must not break sampling.
 local function normaliseSettings()
     if type(config.agentsSidebar) ~= "table" then
         config.agentsSidebar = {}
     end
-    for key, value in pairs(AGENT_DEFAULTS) do
+    for key, value in pairs(view.AGENT_DEFAULTS) do
         if type(config.agentsSidebar[key]) ~= type(value) then
             config.agentsSidebar[key] = value
         end
@@ -210,6 +203,13 @@ local function paneValue(status, agent, pane)
     return "面板"
 end
 
+local function objectCwd(pane, agent)
+    local cwd = pane.cwd
+    if isNull(cwd) or cwd == "" then cwd = agent and agent.cwd or nil end
+    if isNull(cwd) then return nil end
+    return cwd
+end
+
 local function entryFor(cx, pane, agent, tabs, sessions, hosts, localHost)
     local tabId = pane.tab or cx.session:tab_of(pane.pane)
     if not tabId then
@@ -242,10 +242,7 @@ local function entryFor(cx, pane, agent, tabs, sessions, hosts, localHost)
     else
         tier = view.tier(at, now(), settings())
     end
-    local cwd = agent and not isNull(agent.cwd) and agent.cwd or pane.cwd
-    if isNull(cwd) then
-        cwd = nil
-    end
+    local cwd = objectCwd(pane, agent)
     local repo = repoEntry(cx, cwd, hostId, localHost)
     local model = nil
     if agent and settings().showModel and not isNull(agent.model) and tostring(agent.model) ~= "" then
@@ -458,7 +455,7 @@ local function build(cx)
                 local key = tostring(pane.pane)
                 local previous = state.activity[key]
                 local title = pane.title or ""
-                local cwd = agent and agent.cwd or pane.cwd
+                local cwd = objectCwd(pane, agent)
                 if not previous
                     or previous.state ~= entry.status
                     or previous.title ~= title
@@ -617,15 +614,27 @@ end
 local function closeTarget(workCx, pane)
     local original = workCx.session:focused()
     state.internalFocus = { pane = pane }
-    local ok = pcall(function()
-        workCx.layout:focus(pane)
-        workCx:command("close_pane")
-        if original and original ~= pane and workCx.session:pane(original) then
-            workCx.layout:focus(original)
-        end
-    end)
+    local focused, focusError = pcall(function() workCx.layout:focus(pane) end)
+    if not focused then
+        state.internalFocus = nil
+        workCx:toast("error", "无法关闭窗格", "无法聚焦目标窗格，关闭操作未完成：" .. tostring(focusError))
+        pcall(build, workCx)
+        return
+    end
+    local ok, err = pcall(function() workCx:command("close_pane") end)
+    if original and original ~= pane then
+        pcall(function()
+            if workCx.session:pane(original) then workCx.layout:focus(original) end
+        end)
+    end
     state.internalFocus = nil
-    if not ok or workCx.session:pane(pane) then
+    if not ok then
+        workCx:toast("error", "无法关闭窗格", "关闭请求未完成，目标窗格可能仍然存在：" .. tostring(err))
+        pcall(build, workCx)
+        return
+    end
+    if workCx.session:pane(pane) then
+        -- 原生对话框取消时窗格仍在，不应误报成功或弹出错误。
         pcall(build, workCx)
         return
     end
@@ -768,34 +777,71 @@ local function processIntent(cx)
     end
     jump(cx, pane, tonumber(latest.host), tonumber(latest.session), false, seq)
 end
+local function ensureSession(cx, sessionId)
+    if cx.sessions:current().id == sessionId then return true end
+    local ok, err = pcall(function() cx.sessions:switch(sessionId) end)
+    if not ok then return false, tostring(err) end
+    local checked, current = pcall(function() return cx.sessions:current().id end)
+    if not checked or current ~= sessionId then
+        return false, checked and "切换后会话未改变" or tostring(current)
+    end
+    return true
+end
+
 processToolIntent = function(cx, intent)
     local pane = tonumber(intent.pane)
     local cwd = intent.cwd
-    if intent.tool == "omp" then
-        local host, session = cx.hosts:current(), cx.sessions:current()
-        local target = pane and cx.session:pane(pane)
-        local row = pane and rowForPane(pane)
-        if host.kind ~= "local" or host.id ~= tonumber(intent.host)
-            or session.id ~= tonumber(intent.session)
-            or not target or not row or tonumber(intent.host) ~= row.host
-            or tonumber(intent.session) ~= row.session or tonumber(intent.tab) ~= row.tab
-            or target.cwd ~= cwd or type(cwd) ~= "string" or cwd:sub(1, 1) ~= "/" then
-            cx:toast("error", "无法打开 omp", "对象已变化或工作目录缺失。")
-            return
+    local tool = intent.tool
+    if tool ~= "omp" and tool ~= "terminal" and tool ~= "lazygit" then return end
+
+    local host = cx.hosts:current()
+    local target = pane and cx.session:pane(pane)
+    local row = pane and rowForPane(pane)
+    local tab = target and (target.tab or cx.session:tab_of(pane))
+    local hostId, sessionId, tabId = tonumber(intent.host), tonumber(intent.session), tonumber(intent.tab)
+    if host.kind ~= "local" or host.id ~= hostId
+        or not target or not row or hostId ~= row.host or row.cwd ~= cwd
+        or sessionId ~= row.session or tabId ~= row.tab or tab ~= tabId
+        or target.cwd ~= cwd or type(cwd) ~= "string" or cwd:sub(1, 1) ~= "/" then
+        cx:toast("error", tool == "omp" and "无法打开 omp" or "无法打开工具",
+            "对象已变化或工作目录缺失。")
+        return
+    end
+
+    local switched, switchError = ensureSession(cx, sessionId)
+    if not switched then
+        cx:toast("error", "无法切换到目标会话",
+            "未创建对象；会话 " .. tostring(row.sessionName or sessionId)
+                .. " 切换失败：" .. tostring(switchError))
+        return
+    end
+
+    -- 切换同步完成后再次核对；绝不把用户切回先前的工作区。
+    local currentHost = cx.hosts:current()
+    local currentTarget = cx.session:pane(pane)
+    local currentRow = rowForPane(pane)
+    if currentHost.kind ~= "local" or currentHost.id ~= hostId
+        or not currentTarget or currentTarget.cwd ~= cwd or not currentRow
+        or currentRow.host ~= hostId or currentRow.session ~= sessionId
+        or currentRow.tab ~= tabId or currentRow.cwd ~= cwd then
+        cx:toast("error", tool == "omp" and "无法打开 omp" or "无法打开工具",
+            "切换后对象已变化，未执行操作。")
+        return
+    end
+
+    if tool == "omp" then
+        -- new_tab 默认展示新标签页，因此操作结束后进入对象所属会话的新实例。
+        local ok, newTab = pcall(function() return cx.layout:new_tab({ cwd = cwd }) end)
+        if not ok or not newTab then
+            cx:toast("error", "无法打开 omp", ok and "Tern 未返回新标签页。" or tostring(newTab))
         end
-        local original = cx.session:focused()
-        local ok, tab = pcall(function() return cx.layout:new_tab({ cwd = cwd }) end)
-        if not ok or not tab then cx:toast("error", "无法打开 omp", tostring(tab)); return end
-        if cx.session:focused() == original then pcall(function() cx.layout:focus(tab) end) end
-    elseif intent.tool == "terminal" or intent.tool == "lazygit" then
+    else
         local ok, tools = pcall(require, "./tools")
         if ok and tools.openObject then
             tools.openObject(cx, intent)
         else
             cx:toast("error", "无法打开工具", "工具启动模块不可用。")
         end
-    else
-        pcall(build, cx)
     end
 end
 

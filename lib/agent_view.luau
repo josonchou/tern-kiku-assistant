@@ -9,6 +9,15 @@ M.KEYS = {
     intent = "agents.intent", handled = "agents.handled", view = "agents.view",
 }
 
+--- 配置校验与窗口半部补全共用这一份默认值，避免两处漂移。
+M.AGENT_DEFAULTS = {
+    columns = 34, sampleMs = 1000, readMs = 40, visibleRows = 30,
+    showModel = true,
+    toggleKeybinding = "ctrl+b>shift+a", nextKeybinding = "ctrl+b>a",
+    previousKeybinding = "",
+    staleRecentMs = 120000, staleIdleMs = 3600000, staleOldMs = 86400000,
+}
+
 function M.latestIntent(state, ...)
     local latest
     for index = 1, select("#", ...) do
@@ -144,25 +153,6 @@ function M.actionChoices(row, localHost)
         { label = "lazygit", id = "lazygit", detail = reason }, { label = "查看详情", id = "details" },
     }
 end
-function M.rowForEvent(rows, eventId)
-    if type(eventId) ~= "string" then return nil end
-    local key = eventId
-    local suffix = key:sub(-2)
-    if suffix == "~h" or suffix == "~d" or suffix == "~m" or suffix == "~x" or suffix == "~c" then key = key:sub(1, -3) end
-
-    for _, row in ipairs(rows or {}) do
-        local id = tostring(row.id or "")
-        local start = #key - #id + 1
-        if id ~= "" and start > 0 and key:sub(start) == id then
-            local prefixEnd = start - 1
-            if prefixEnd == 0 or key:sub(prefixEnd, prefixEnd) == "." or key:sub(prefixEnd, prefixEnd) == "~" then
-                return row
-            end
-        end
-    end
-    return nil
-end
-
 function M.objectSummary(row)
     return tostring(row.label or "") .. " · " .. M.location(row)
 end

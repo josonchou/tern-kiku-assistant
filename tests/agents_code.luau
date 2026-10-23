@@ -64,6 +64,15 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     eq(row.cwd, "/work", "row includes cwd")
     eq(row.paneKind, "terminal", "row includes pane kind")
     eq(row.risk, "idle", "row has derived risk")
+    local originalAgentList = cx.agents.list
+    cx.agents.list = function()
+        return { { pane = 2, state = "idle", cwd = "/agent/other" } }
+    end
+    agents._test.build(cx)
+    for _, item in ipairs(stored["agents.model"].rows) do
+        if item.id == "a2" then eq(item.cwd, "/work", "pane cwd takes precedence over agent cwd") end
+    end
+    cx.agents.list = originalAgentList
     state.internalFocus = nil
     paneMap[2].cwd = "/work/changed"
     agents._test.build(cx)
@@ -79,6 +88,14 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
             eq(view.isNull(item.cwd), true, "missing cwd is JSON null")
         end
     end
+    cx.agents.list = function()
+        return { { pane = 2, state = "idle", cwd = "/agent/fallback" } }
+    end
+    agents._test.build(cx)
+    for _, item in ipairs(stored["agents.model"].rows) do
+        if item.id == "a2" then eq(item.cwd, "/agent/fallback", "missing pane cwd falls back to agent cwd") end
+    end
+    cx.agents.list = originalAgentList
     -- 关闭意图的 host/session/tab 任一身份不符时必须拒绝关闭。
     agents._test.build(cx)
     local closed = 0
@@ -108,10 +125,10 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
         seq += 1
     end
 
-    local state = agents._test.state()
+    local runtimeState = agents._test.state()
     addPane(4)
     agents._test.build(cx)
-    state.activity["4"], state.seen["4"], state.done["4"] = { at = 1 }, 2, 3
+    runtimeState.activity["4"], runtimeState.seen["4"], runtimeState.done["4"] = { at = 1 }, 2, 3
     setFocused(3)
     agents._test.confirmFocus(cx, 3)
     local visitIndex, lastTarget = state.history.index, state.lastFocusTarget
@@ -142,6 +159,27 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     eq(state.done["3"], 3, "missing target preserves other done state")
     eq(state.history.index, oldHistory, "missing target preserves history")
     eq(state.lastFocusTarget, oldLast, "missing target preserves last focus")
+    -- close_pane 报错时提示失败；未报错且窗格仍在视为原生取消，不弹错。
+    addPane(5)
+    agents._test.build(cx)
+    local closeCommand = cx.command
+    local closeErrorTitle
+    cx.command = function() error("native close failed") end
+    cx.toast = function(_, kind, title)
+        if kind == "error" then closeErrorTitle = title end
+    end
+    stored["agents.intent"] = { seq = seq + 1, act = "close", pane = 5, host = 1, session = 1, tab = 1 }
+    agents._test.processIntent(cx)
+    eq(closeErrorTitle, "无法关闭窗格", "close command failure is reported")
+    eq(paneMap[5] ~= nil, true, "failed close preserves target pane")
+    closeErrorTitle = nil
+    cx.command = function(self, command) eq(command, "close_pane", "cancel uses guarded native close") end
+    stored["agents.intent"] = { seq = seq + 2, act = "close", pane = 5, host = 1, session = 1, tab = 1 }
+    agents._test.processIntent(cx)
+    eq(closeErrorTitle, nil, "native cancellation is silent")
+    eq(paneMap[5] ~= nil, true, "native cancellation preserves target pane")
+    cx.command, cx.toast = closeCommand, function() end
+    seq += 2
 
     -- 工具意图拒绝缺少 cwd 或非本机 host，且不创建标签页。
     local newTabs = 0
@@ -175,4 +213,49 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     agents._test.processIntent(cx)
     eq(newTabs, 1, "valid omp object creates tab")
     eq(newTabCwd, "/work", "omp tab uses object cwd")
+    -- 跨会话对象操作必须先切换到目标会话，再在该会话创建新标签页。
+    paneMap[3].tab = 2
+    cx.session.tabs = function() return { { id = 1, session = 1 }, { id = 2, session = 2 } } end
+    cx.sessions.list = function() return {
+        { id = 1, host = 1, name = "工作" }, { id = 2, host = 1, name = "目标" },
+    } end
+    local currentSession, order = 1, {}
+    cx.sessions.current = function() return { id = currentSession } end
+    cx.sessions.switch = function(_, id)
+        table.insert(order, "switch")
+        currentSession = id
+    end
+    local createdInSession
+    cx.layout.new_tab = function(_, options)
+        table.insert(order, "new_tab")
+        newTabs += 1
+        newTabCwd, createdInSession = options.cwd, currentSession
+        return 99
+    end
+    agents._test.build(cx)
+    stored["agents.intent"] = {
+        seq = seq + 4, act = "tool", tool = "omp", pane = 3,
+        host = 1, session = 2, tab = 2, cwd = "/work",
+    }
+    agents._test.processIntent(cx)
+    eq(order[1], "switch", "cross-session omp switches first")
+    eq(order[2], "new_tab", "cross-session omp creates after switch")
+    eq(createdInSession, 2, "cross-session omp tab belongs to target session")
+    eq(newTabCwd, "/work", "cross-session omp tab uses object cwd")
+
+    -- 切换没有生效时拒绝操作，不得创建标签页。
+    currentSession, order = 1, {}
+    cx.sessions.switch = function(_, id) table.insert(order, "switch") end
+    local toastTitle
+    cx.toast = function(_, _, title) toastTitle = title end
+    local tabsBeforeFailedSwitch = newTabs
+    stored["agents.intent"] = {
+        seq = seq + 5, act = "tool", tool = "omp", pane = 3,
+        host = 1, session = 2, tab = 2, cwd = "/work",
+    }
+    agents._test.processIntent(cx)
+    eq(order[1], "switch", "failed switch attempted")
+    eq(newTabs, tabsBeforeFailedSwitch, "failed switch creates no tab")
+    eq(toastTitle ~= nil, true, "failed switch explains rejection")
+
 end

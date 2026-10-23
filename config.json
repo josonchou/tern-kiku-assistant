@@ -8,7 +8,7 @@
   "agentsSidebar": {
     "columns": 34,
     "sampleMs": 1000,
-    "readMs": 500,
+    "readMs": 40,
     "visibleRows": 30,
     "showModel": true,
     "toggleKeybinding": "ctrl+b>shift+a",
