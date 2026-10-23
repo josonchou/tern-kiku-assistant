@@ -149,6 +149,13 @@ return function(view, block, tern, state, cx)
 
     -- j/k move across pane blocks only while the sidebar itself is focused.
     st.model.sidebar = 1
+    local closeSelected = pane.c[1].c[5]
+    local closeUnselected = byKey(list, "a12").c[1].c[5]
+    eq(closeSelected.p.role, "kiku.close", "close action is a separate node")
+    eq(closeSelected.p.shrink, 0, "close action has fixed width")
+    eq(closeUnselected.p.shrink, closeSelected.p.shrink, "placeholder reserves same width")
+    eq(textOf(closeSelected), "×", "selected close action appears")
+    eq(textOf(closeUnselected), " ", "unselected close placeholder")
     st.sel = "a11"
     ok(def.key(st, { name = "j" }, cx), "j handled")
     eq(byKey(blocks(def.view(st, cx)), "a12").p.tone, "accent", "j selects next pane")
@@ -232,5 +239,58 @@ return function(view, block, tern, state, cx)
     local fresh = def.view(freshBlock, cx)
     eq(#blocks(fresh), 3, "updated rows")
 
+
+    -- 新增侧栏交互纯函数契约。
+    local attention = view.attentionRows(sampleModel().rows, { h1 = true, s1 = true })
+    eq(#attention, 2, "attention includes waiting and done only")
+    eq(attention[1].status, "waiting_input", "attention waiting first")
+    eq(attention[2].status, "done", "attention done")
+    local viewMap = view.setViewMode({ ["1"] = "tree", ["2"] = "attention" }, 1, "attention")
+    eq(view.viewMode(viewMap, 1), "attention", "view scoped to sidebar")
+    eq(view.viewMode(viewMap, 2), "attention", "other sidebar unchanged")
+    local closeNode = view.closeButtonDimensions()
+    local closeText = view.closeButtonText(false)
+    eq(closeNode.width, 1, "close placeholder width")
+    eq(view.closeButtonText(true) ~= "", true, "close shown for selection")
+    eq(closeText, " ", "close hidden placeholder")
+    eq(view.closeButtonDimensions().width, closeNode.width, "close slot stable")
+    local riskyRow = { kind = "agent", id = "r", pane = 42, host = 1, session = 2, tab = 3,
+        label = "危险任务", cwd = "/full/path", risk = "running", status = "working" }
+    local cancelled = view.confirmClose(riskyRow.risk, function() return false end)
+    eq(cancelled, false, "risk confirmation defaults to cancellation")
+    local closeIntent = view.closeIntent(nil, 1, riskyRow)
+    eq(closeIntent.act, "close", "close writes close act only")
+    eq(closeIntent.pane, 42, "close target pane")
+    eq(closeIntent.jump, nil, "close does not write jump")
+    local toolIntent = view.toolIntent(nil, 1, riskyRow, "terminal", "/full/path")
+    eq(toolIntent.act, "tool", "tool action act")
+    eq(toolIntent.cwd, "/full/path", "tool action cwd")
+    eq(view.confirmationText(riskyRow):find("将结束程序", 1, true) ~= nil, true, "risk text included")
+    eq(view.actionDisabledReason({ cwd = "/x" }, false), "仅支持本机对象", "remote action reason")
+    eq(view.actionDisabledReason({ cwd = nil }, true), "工作目录未知或不是绝对路径", "unknown cwd reason")
+    local collapsedAttention = view.attentionRows(sampleModel().rows)
+    eq(#collapsedAttention, 2, "attention independent of folds")
+    -- 事件层面确保关闭只写 close；风险确认的取消保持无意图。
+    local closeModel = sampleModel()
+    closeModel.rows[4].risk = "running"
+    state.kv["agents.model"] = closeModel
+    state.kv["agents.intent"] = nil
+    local eventCx = fakeCx()
+    eventCx.pick = function(self)
+        return { next = function(_, callback) callback(nil, nil, self) end }
+    end
+    local closeState = def.init(eventCx, {}, nil)
+    def.event(closeState, { act = "close", id = "a14" }, eventCx)
+    closeModel.rows[3].risk = "idle"
+    state.kv["agents.model"] = closeModel
+    closeModel.seq += 1
+    closeState.model = closeModel
+    closeState.seq = closeModel.seq
+    def.event(closeState, { act = "close", id = "a13" }, eventCx)
+    eq(state.kv["agents.intent"].act, "close", "close event writes close only")
+    eq(state.kv["agents.intent"].jump, nil, "close event does not write jump")
+    state.kv["agents.intent"] = nil
+    ok(def.key(closeState, { name = "o" }, eventCx), "operation picker key")
+    eq(state.kv["agents.intent"], nil, "object selection does not write jump")
     return checks
 end

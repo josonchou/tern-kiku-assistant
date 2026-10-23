@@ -52,10 +52,9 @@ end
 
 local function agentRows(st)
     local agents = {}
-    for _, row in ipairs(visibleRows(st)) do
-        if row.kind == "agent" then
-            table.insert(agents, row)
-        end
+    local rows = st.mode == "attention" and view.attentionRows(st.model and st.model.rows or {}) or visibleRows(st)
+    for _, row in ipairs(rows) do
+        if row.kind == "agent" then table.insert(agents, row) end
     end
     return agents
 end
@@ -87,19 +86,56 @@ local function selectFirst(st)
     end
 end
 
-local function jump(row)
-    if not row or row.kind ~= "agent" then
-        return
-    end
+local function intent(act, row, extra)
     local previous = tern.kv.get(view.KEYS.intent)
-    local seq = 1
-    if type(previous) == "table" and not view.isNull(previous) then
-        seq = (tonumber(previous.seq) or 0) + 1
+    tern.kv.set(view.KEYS.intent, view.nextIntent(previous, tern.now(), act, row, extra))
+end
+
+local function jump(row)
+    if row and row.kind == "agent" then intent("jump", row) end
+end
+
+local function closeRow(row, cx)
+    local function request()
+        intent("close", row)
     end
-    tern.kv.set(view.KEYS.intent, {
-        seq = seq, at = tern.now(), act = "jump",
-        pane = row.pane, host = row.host, session = row.session,
-    })
+    if not view.isRisky(row) then request(); return end
+    local message = view.confirmationText(row)
+    cx:pick({ placeholder = message, items = {
+        { label = "取消", id = "cancel", current = true },
+        { label = "关闭窗格", id = "confirm" },
+    } }):next(function(item)
+        if item and item.id == "confirm" then request() end
+    end)
+end
+
+local function openActions(st, cx)
+    local rows = {}
+    for _, row in ipairs(agentRows(st)) do table.insert(rows, {
+        label = view.objectSummary(row), id = row.id, row = row,
+    }) end
+    cx:pick({ placeholder = "选择操作对象（不会跳转）", items = rows }):next(function(item, err, nextCx)
+        if err or not item or not item.row then return end
+        st.actionTarget = item.row.id
+        nextCx:render()
+        local row = item.row
+        local isLocal = row.hostName == "本机"
+        local choices = view.actionChoices(row, isLocal)
+        local cwd = view.absoluteCwd(row)
+        for _, choice in ipairs(choices) do
+            if choice.id ~= "details" and choice.detail then choice.disabled = true end
+        end
+        nextCx:pick({ placeholder = view.objectSummary(row), items = choices }):next(function(action, actionErr, actionCx)
+            if actionErr or not action then return end
+            if action.id == "details" then
+                actionCx:pick({ placeholder = view.details(row), items = {
+                    { label = "返回", id = "back", current = true },
+                } })
+            elseif cwd and isLocal then
+                intent("tool", row, { tool = action.id, cwd = cwd })
+            end
+        end)
+    end)
 end
 
 local function ensureSelection(st)
@@ -181,10 +217,16 @@ local function paneBlock(st, row, selectedPane)
     end
     local title = textNode(row.label or "", nil, true)
     title.p.role = "kiku.heat." .. (row.tier or "normal")
+    local close = textNode(view.closeButtonText(st.sel == row.id), "muted", nil, true)
+    close.p.key = row.id .. "~x"
+    close.p.role = "kiku.close"
+    close.p.shrink = 0
+    close.p.actions = { click = "close" }
     local head = tern.ui.row({
         tern.ui.node("icon", { name = row.icon, tone = row.tone or view.TONE[row.status] or "muted" }),
-        title,
-        textNode(value, style, nil, true),
+        title, textNode(value, style, nil, true),
+        textNode(view.selectionMark(st.sel == row.id, row.status == "waiting_input" or row.status == "done"), "muted", nil, true),
+        close,
     })
     head.p.key = row.id .. "~h"
     head.p.actions = { click = "jump" }
@@ -283,7 +325,7 @@ local function rowForEvent(st, evId)
         return nil
     end
     -- Tern ids are "main.<index>.<key>"; child keys add "~h", "~d", "~m".
-    local key = evId:gsub("~[hdm]$", "")
+    local key = evId:gsub("~[hdmxc]$", "")
     local rows = st.model and st.model.rows or {}
     local exact = rowById(rows, key)
     if exact then
@@ -317,29 +359,30 @@ local definition = {
     end,
 
     view = function(st, cx)
-        local rows = visibleRows(st)
+        local savedModes = tern.kv.get(view.KEYS.view)
+        st.mode = view.viewMode(savedModes, cx.pane)
+        local allRows = st.model and st.model.rows or {}
+        local rows = st.mode == "attention" and view.attentionRows(allRows) or visibleRows(st)
         local selectedPane = st.model and st.model.focused
-        if st.model and st.model.sidebar and cx and st.model.sidebar == cx.pane then
+        if st.model and st.model.sidebar and st.model.sidebar == cx.pane then
             selectedPane = nil
             for _, row in ipairs(rows) do
-                if row.kind == "agent" and row.id == st.sel then
-                    selectedPane = row.pane
-                    break
-                end
+                if row.kind == "agent" and row.id == st.sel then selectedPane = row.pane; break end
             end
         end
+        local controls = {}
+        local attention = textNode(st.mode == "attention" and "完整树" or "关注", nil, nil, true)
+        attention.p.key, attention.p.actions = "agents-attention", { click = "toggle_attention" }
+        local actions = textNode("操作", nil, nil, true)
+        actions.p.key, actions.p.actions = "agents-actions", { click = "show_actions" }
+        controls = { attention, actions }
         local blocks = {}
         for _, row in ipairs(rows) do
-            if row.kind == "agent" then
-                table.insert(blocks, paneBlock(st, row, selectedPane))
-            else
-                table.insert(blocks, groupRow(st, row))
-            end
+            if row.kind == "agent" then table.insert(blocks, paneBlock(st, row, selectedPane))
+            elseif st.mode == "tree" then table.insert(blocks, groupRow(st, row)) end
         end
-        if #blocks == 0 then
-            return { main = tern.ui.text(spans("尚无窗格", "muted")) }
-        end
-        return { main = tern.ui.col(blocks) }
+        if #blocks == 0 then blocks[1] = textNode(st.mode == "attention" and "暂无需要关注的项目" or "尚无窗格", "muted") end
+        return { main = tern.ui.col(blocks), dock = tern.ui.row(controls) }
     end,
 
     title = function(_st)
@@ -348,6 +391,15 @@ local definition = {
 
     key = function(st, key, cx)
         local name = key.name
+        if name == "o" then openActions(st, cx); return true end
+        if name == "a" then
+            local saved = tern.kv.get(view.KEYS.view)
+            local mode = view.viewMode(saved, cx.pane) == "tree" and "attention" or "tree"
+            tern.kv.set(view.KEYS.view, view.setViewMode(saved, cx.pane, mode))
+            st.mode = mode
+            cx:render()
+            return true
+        end
         local index, found = currentIndex(st)
         local function move(target)
             if not target then
@@ -419,24 +471,19 @@ local definition = {
 
     event = function(st, ev, cx)
         local act = ev and ev.act
-        -- "toggle" never arrives (Tern's own disclosure action); "fold" is ours.
-        if act ~= "jump" and act ~= "fold" then
+        if act == "show_actions" then openActions(st, cx); return end
+        if act == "toggle_attention" then
+            local saved = tern.kv.get(view.KEYS.view)
+            local mode = view.viewMode(saved, cx.pane) == "tree" and "attention" or "tree"
+            tern.kv.set(view.KEYS.view, view.setViewMode(saved, cx.pane, mode))
+            cx:render()
             return
         end
         local row = rowForEvent(st, ev.id)
-        if not row then
-            return
-        end
-        if act == "fold" then
-            toggle(st, row.id)
-            cx:render()
-            return
-        end
-        if row.kind == "agent" then
-            st.sel = row.id
-            jump(row)
-            cx:render()
-        end
+        if not row then return end
+        if act == "fold" then toggle(st, row.id); cx:render(); return end
+        if act == "close" and row.kind == "agent" then closeRow(row, cx); return end
+        if act == "jump" and row.kind == "agent" then st.sel = row.id; jump(row); cx:render() end
     end,
 
     save = function(st)
