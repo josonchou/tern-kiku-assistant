@@ -40,6 +40,8 @@ setfenv(chunk, env)
 local agents = chunk()
 local panes = {}
 local focused = 1
+local layoutState = { ratio = 0.2, split = "right", left = 1, right = 2 }
+local resizes = {}
 local deferredFocus, requestedFocus = false, nil
 local paneMap = {}
 local cx = {
@@ -49,6 +51,10 @@ local cx = {
     tab_of = function(_, id) local pane = paneMap[id]; return pane and pane.tab end,
     tabs = function() return { { id = 1, session = 1 } } end,
     focused = function() return focused end,
+    layout = function(_, tab)
+      return { tab = tab, root = { split = layoutState.split, ratio = layoutState.ratio,
+        [1] = { pane = layoutState.left }, [2] = { pane = layoutState.right } } }
+    end,
   },
   hosts = { list = function() return { { id = 1, kind = "local", name = "本机" } } end,
            current = function() return { id = 1 } end,
@@ -61,7 +67,11 @@ local cx = {
   layout = { focus = function(_, id)
       if deferredFocus then requestedFocus = id else focused = id end
     end,
-    close = function() end },
+    close = function() end,
+    resize = function(_, pane, _dir, cells)
+      resizes[#resizes + 1] = cells
+      layoutState.ratio = layoutState.ratio + cells * 0.00757
+    end },
 }
 local function addPane(id, kind, block)
   local pane = { pane = id, kind = kind or "terminal", block = block, tab = 1,
@@ -76,7 +86,8 @@ end
 local test = assert(loadstring(%(test_source)s))()
 test(agents, view, cx, stored, paneMap, function() return focused end,
      function(value) focused = value end, addPane, eq,
-     function(value) deferredFocus = value end, function() return requestedFocus end)
+     function(value) deferredFocus = value end, function() return requestedFocus end,
+     layoutState, resizes)
 print("checks=" .. tostring(checks))
 '''
 

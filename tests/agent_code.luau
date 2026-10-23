@@ -116,6 +116,18 @@ return function(view, block, tern, state, cx)
     eq(view.previousVisit(revisited, function() return true end), "B", "new visit re-points back to B")
     eq(view.rank("unknown"), 4, "rank fallback")
 
+    -- 侧栏宽度对齐：以 ratio 为参照，误差超过容忍度才移动分隔线。
+    eq(view.widthNeedsAlign(0.2, 0.2, nil), false, "same ratio needs no align")
+    eq(view.widthNeedsAlign(0.15, 0.2, nil), true, "large drift needs align")
+    eq(view.widthNeedsAlign(0.197, 0.2, nil), false, "small drift stays")
+    eq(view.widthNeedsAlign(nil, 0.2, nil), false, "unknown ratio is left alone")
+    eq(view.widthCells(0.15, 0.2, nil), 7, "cells estimate follows the drift")
+    eq(view.widthCells(0.2, 0.2, nil), 0, "zero error needs no movement")
+    eq(view.widthCells(0.0, 1.0, 132), 40, "cells are clamped")
+    eq(view.widthCells(0.3, 0.2, 132), -13, "negative drift moves the other way")
+    ok(view.widthSlope(0.1, 0.15, 10) ~= nil, "slope measured")
+    eq(view.widthSlope(0.1, 0.1, 10), nil, "no slope without movement")
+
     -- Staleness tiers.
     local stale = { recentMs = 120000, idleMs = 3600000, oldMs = 86400000 }
     eq(view.tier(100000, 100000 + 1000, stale), "recent", "recent")

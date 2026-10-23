@@ -107,6 +107,7 @@ Implementation: done
 - [T02 侧栏 UI：关闭、关注、对象操作、信息层级](issues/02-sidebar-ui.md)：依赖 T01。
 - [T04 定向安全关闭与对象上下文启动](issues/04-close-and-actions.md)：依赖 T01。
 - [T05 文档、延迟验收与回归](issues/05-docs-verification.md)：依赖 T01–T04。
+- [T06 跨标签页侧栏宽度对齐](issues/06-width-alignment.md)：无依赖，用户追加要求（切换时校正偏差）。
 
 ## 证据与参考
 

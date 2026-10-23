@@ -51,6 +51,8 @@ local function resetState()
         lastFocusTarget = nil,
         internalFocus = nil,
         history = view.newHistory(),
+        widthRef = nil,
+        widthSlope = nil,
     }
 end
 
@@ -908,6 +910,67 @@ local function applyWidth(cx, pane)
     end)
 end
 
+--- 读取某标签页侧栏在左分支时的比例；结构不符合（被移动、缩放、浮动）时返回 nil。
+local function sidebarRatio(cx, tabId)
+    local layout = tabId and cx.session:layout(tabId)
+    local root = layout and layout.root
+    if not root or root.split ~= "right" or not root[1] or not root[2] then
+        return nil
+    end
+    local leftPane = root[1].pane
+    local pane = leftPane and cx.session:pane(leftPane)
+    if not pane or pane.block ~= "kiku.agents" then
+        return nil
+    end
+    local ratio = tonumber(root.ratio)
+    if not ratio then
+        return nil
+    end
+    return ratio, leftPane
+end
+
+--- 切换标签页时若侧栏比例偏离参照值，就分步拉回。
+--- Tern 没有宽度 API，也没有窗格 resize 事件，只能按实测斜率反复校正。
+local function alignWidth(cx)
+    local focused = cx.session:focused()
+    local tabId = focused and cx.session:tab_of(focused)
+    if not tabId then
+        return
+    end
+    local ratio, pane = sidebarRatio(cx, tabId)
+    if not ratio or not pane then
+        return
+    end
+    if not state.widthRef then
+        state.widthRef = ratio
+        return
+    end
+    if not view.widthNeedsAlign(ratio, state.widthRef) then
+        return
+    end
+    local current = ratio
+    local slope = state.widthSlope
+    for _ = 1, 3 do
+        if not view.widthNeedsAlign(current, state.widthRef) then
+            break
+        end
+        local cells = view.widthCells(current, state.widthRef, slope and (1 / slope) or nil)
+        if cells == 0 then
+            break
+        end
+        pcall(function() cx.layout:resize(pane, "right", cells) end)
+        local moved = sidebarRatio(cx, tabId)
+        if not moved then
+            break
+        end
+        local measured = view.widthSlope(current, moved, cells)
+        if measured then
+            slope, state.widthSlope = measured, measured
+        end
+        current = moved
+    end
+end
+
 local function persistRegistry()
     writeKv(view.KEYS.panes, state.registry)
 end
@@ -953,6 +1016,17 @@ local function ensureSidebars(cx)
                             host = localHost, session = tab.session, tab = tab.id,
                         }
                         applyWidth(cx, pane)
+                        if not state.widthRef then
+                            local createdTab = tab.id
+                            tern.timer(220, function(nextCx)
+                                if nextCx and not state.widthRef then
+                                    local settled = sidebarRatio(nextCx, createdTab)
+                                    if settled then
+                                        state.widthRef = settled
+                                    end
+                                end
+                            end)
+                        end
                     end
                 end
             end
@@ -1098,6 +1172,7 @@ function M.register(cfg, err)
         end
         schedule(cx)
         ensureSidebars(cx)
+        pcall(alignWidth, cx)
     end)
     tern.on("agent_finished", function(ev, cx)
         if not state.enabled or not ev then
@@ -1181,5 +1256,6 @@ M._test = {
     jump = jump,
     confirmFocus = confirmFocus,
     state = function() return state end,
+    alignWidth = alignWidth,
 }
 return M

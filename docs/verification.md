@@ -733,3 +733,20 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 - 关注入口的真实跳转延迟与跨 host 切换（无可用远程 host）。
 - Linux、远程实机、多窗口并发。
 - 关闭期间仍然存在的极短内部聚焦是否产生可见闪烁：本次只验证了最终焦点与状态；逐帧画面未录制。
+
+## 跨标签页侧栏宽度对齐（2026-10-24）
+
+策略：切换时校正偏差。隔离真实 Tern，两个标签页各带一份侧栏。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 初始不一致 | A 0.1040、B 0.1108 |
+| 切换后收敛 | A 0.1040、B 0.1029，差 0.0011（约 1.4 px） |
+| 拖动后切回 | A 拖到 0.2760 → 切到 B（不动）→ 切回 A，0.35 s 内回到 0.1055；与 B 差 0.0026 |
+| 非左右分屏 | `split != "right"` 或侧栏不在 `[1]` 时 `alignWidth` 不调用 resize |
+| 纯函数断言 | `tests/agent_validation.py` 103 条（含 10 条宽度函数） |
+| 行为断言 | `tests/agents_validation.py` 61 条（含 6 条 alignWidth） |
+
+实现：`lib/agent_view.luau` 的 `widthNeedsAlign`/`widthCells`/`widthSlope`；`lib/agents.luau` 的 `sidebarRatio`/`alignWidth`，在 `focus` 事件内同步执行，最多 3 次迭代；参照比例在创建侧栏后 220 ms 取样。
+
+限制：Tern 没有宽度 API 与 resize 事件；窗口整体缩放时保持比例而非绝对列数，像素残差通常 0–4 px；多显示器不同缩放与远程 host 未验证。

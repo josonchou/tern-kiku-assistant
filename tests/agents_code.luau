@@ -1,5 +1,5 @@
 return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPane, eq,
-    setDeferredFocus, getRequestedFocus)
+    setDeferredFocus, getRequestedFocus, layoutState, resizes)
     cx.toast = function() end
     agents._test.initialize({ agentsSidebar = { readMs = 100, sampleMs = 1000,
         visibleRows = 30, showModel = true, columns = 34, staleRecentMs = 120000,
@@ -258,4 +258,26 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     eq(newTabs, tabsBeforeFailedSwitch, "failed switch creates no tab")
     eq(toastTitle ~= nil, true, "failed switch explains rejection")
 
+
+    -- 切换标签页时按参照比例校正侧栏宽度；偏离不足或结构不符时不动。
+    addPane(50, "plugin", "kiku.agents")
+    layoutState.ratio, layoutState.split = 0.2, "right"
+    layoutState.left, layoutState.right = 50, 2
+    local widthState = agents._test.state()
+    widthState.widthRef, widthState.widthSlope = nil, nil
+    for index = #resizes, 1, -1 do resizes[index] = nil end
+    agents._test.alignWidth(cx)
+    eq(#resizes, 0, "first sight records the reference only")
+    eq(widthState.widthRef, 0.2, "reference ratio captured")
+    layoutState.ratio = 0.203
+    agents._test.alignWidth(cx)
+    eq(#resizes, 0, "small drift left alone")
+    layoutState.ratio = 0.15
+    agents._test.alignWidth(cx)
+    eq(#resizes >= 1, true, "large drift aligns")
+    eq(math.abs(layoutState.ratio - 0.2) <= view.WIDTH_TOLERANCE, true, "ratio converges to reference")
+    layoutState.ratio, layoutState.split = 0.15, "down"
+    for index = #resizes, 1, -1 do resizes[index] = nil end
+    agents._test.alignWidth(cx)
+    eq(#resizes, 0, "non-left sidebar layout is left alone")
 end

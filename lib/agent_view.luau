@@ -170,4 +170,37 @@ function M.selectionMark(selected, attention)
     return ""
 end
 
+--- 侧栏宽度对齐：以 ratio 为准（Tern 没有设置宽度的 API）。
+--- 同一窗口内 ratio 与像素宽线性相关，故不同 tab 对齐比例即对齐宽度。
+M.WIDTH_TOLERANCE = 0.004
+M.WIDTH_CELLS_PER_RATIO = 132
+
+function M.widthNeedsAlign(ratio, reference, tolerance)
+    if type(ratio) ~= "number" or type(reference) ~= "number" then
+        return false
+    end
+    return math.abs(ratio - reference) > (tolerance or M.WIDTH_TOLERANCE)
+end
+
+--- 由比例误差估算要移动的分隔线列数；clamp 避免一次拖动过远。
+function M.widthCells(ratio, reference, cellsPerRatio)
+    local span = (cellsPerRatio or M.WIDTH_CELLS_PER_RATIO)
+    local cells = math.floor((reference - ratio) * span + 0.5)
+    if cells > 40 then return 40 end
+    if cells < -40 then return -40 end
+    return cells
+end
+
+--- 上一次校正后实测的 cells→ratio 斜率，用于第二次修正。
+function M.widthSlope(before, after, cells)
+    if type(before) ~= "number" or type(after) ~= "number" or not cells or cells == 0 then
+        return nil
+    end
+    local slope = (after - before) / cells
+    if slope == 0 or math.abs(slope) > 1 then
+        return nil
+    end
+    return slope
+end
+
 return M
