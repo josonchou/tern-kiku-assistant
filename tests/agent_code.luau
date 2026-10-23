@@ -86,6 +86,27 @@ return function(view, block, tern, state, cx)
     eq(view.status("idle", nil, nil), "idle", "plain idle")
     eq(view.status("exited", nil, nil), "exited", "exited")
     eq(view.rank("waiting_input"), 1, "rank waiting")
+
+    -- 最新意图优先，历史仅记录真实访问且支持往返与失效跳过。
+    local intentState = { lastSeq = 0 }
+    local staleIntent = { seq = 2, pane = 20 }
+    local latestIntent = { seq = 3, pane = 30 }
+    eq(view.latestIntent(intentState, staleIntent, latestIntent), latestIntent, "latest intent wins")
+    eq(intentState.lastSeq, 3, "latest intent advances sequence")
+    eq(view.latestIntent(intentState, staleIntent, nil), nil, "older intent is ignored")
+    local history = view.newHistory()
+    view.recordVisit(history, "A", true, false)
+    view.recordVisit(history, "B", true, false)
+    view.recordVisit(history, "C", true, false)
+    view.recordVisit(history, "temporary", true, true)
+    eq(view.previousVisit(history, function() return true end), "B", "history returns to B")
+    eq(view.previousVisit(history, function() return true end), "C", "history returns to C")
+    local invalidHistory = view.newHistory()
+    view.recordVisit(invalidHistory, "A", true, false)
+    view.recordVisit(invalidHistory, "B", true, false)
+    view.recordVisit(invalidHistory, "C", true, false)
+    eq(view.previousVisit(invalidHistory, function(pane) return pane ~= "B" end),
+        "A", "history skips invalid target")
     eq(view.rank("unknown"), 4, "rank fallback")
 
     -- Staleness tiers.

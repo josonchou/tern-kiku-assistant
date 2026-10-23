@@ -1,0 +1,34 @@
+{
+  "pane_sections": {
+    "ok": true,
+    "count": 2,
+    "nodes": [
+      {
+        "tag": "section",
+        "class": "tn-pane multi dim",
+        "text": "kiku-u5-qpurhjr5122×45Copied0000000000000000000000000000000000000000000000000000000000000000",
+        "rect": [
+          297.0,
+          37.0,
+          980.0,
+          760.0
+        ]
+      },
+      {
+        "tag": "section",
+        "class": "tn-pane multi on",
+        "text": "Agentskiku-u5-qpurhjr534×45Copied0000000000000000000000000000000000000000000000000000000000000000Default· 1▾kiku-u5-qpurhjr5就绪kiku-u5-qpurhjr5",
+        "rect": [
+          3.0,
+          37.0,
+          294.0,
+          760.0
+        ]
+      }
+    ]
+  },
+  "classes_only": [
+    "tn-pane multi dim",
+    "tn-pane multi on"
+  ]
+}

@@ -1,3 +1,6 @@
+-- 父级 .tn-pane::after 强描边无法仅用插件 CSS 按 pane 身份排除：pane
+-- 没有身份属性、不支持 :has，且 CSS 没有祖先选择器；故保留强外框，
+-- 仅在侧栏内部提供弱焦点标记。
 -- Installed as a global sheet so every window draws the same active-block
 -- outline; the accent token follows the user's current light or dark theme.
 local M = {}
@@ -64,6 +67,9 @@ M.agentSidebar = [[
 .sf-col[data-role="kiku.pane"][data-tone="accent"] {
     background-color: rgb(from var(--accent) r g b/7%);
     box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b/45%);
+}
+.tn-pane.on .sf-main[data-surface="plugin.kiku.agents"] {
+    box-shadow: inset 0 1px 0 rgb(from var(--fg) r g b/16%);
 }
 .sf-text[data-role="kiku.heat.recent"] {
     color: color-mix(in srgb, var(--ok) 65%, var(--t1));
