@@ -11,6 +11,8 @@ local timerRunning = false
 local intentRunning = false
 local injecting = false
 local pendingBuild = false
+local alignTick = 0
+local alignAllWidths = false
 local state
 local schedule
 
@@ -541,6 +543,10 @@ local function tick(cx)
         if not ok then
             tern.log.error("Kiku agents sample failed:", tostring(err))
         end
+        alignTick = alignTick + 1
+        if alignTick % 2 == 0 then
+            pcall(alignAllWidths, cx)
+        end
         local handled = readKv(view.KEYS.handled, {})
         if (tonumber(handled.seq) or 0) > state.lastIntent then
             state.lastIntent = tonumber(handled.seq) or state.lastIntent
@@ -910,65 +916,111 @@ local function applyWidth(cx, pane)
     end)
 end
 
---- 读取某标签页侧栏在左分支时的比例；结构不符合（被移动、缩放、浮动）时返回 nil。
-local function sidebarRatio(cx, tabId)
+--- 在布局树里定位侧栏：递归任意层级，返回它占整窗的绝对比例、所在父分隔线
+--- 的两侧（1 左 / 2 右）与父容器占比。浮动窗格没有可移动的分隔线。
+local function locateSidebar(cx, tabId)
     local layout = tabId and cx.session:layout(tabId)
     local root = layout and layout.root
-    if not root or root.split ~= "right" or not root[1] or not root[2] then
+    if not root then
         return nil
     end
-    local leftPane = root[1].pane
-    local pane = leftPane and cx.session:pane(leftPane)
-    if not pane or pane.block ~= "kiku.agents" then
-        return nil
+    local found
+    local function walk(node, share)
+        if found or type(node) ~= "table" or node.pane then
+            return
+        end
+        local ratio = tonumber(node.ratio)
+        if not ratio then
+            return
+        end
+        for side = 1, 2 do
+            local child = node[side]
+            if child then
+                local childShare = share * (side == 1 and ratio or (1 - ratio))
+                local paneId = child.pane
+                local pane = paneId and cx.session:pane(paneId)
+                if pane and pane.block == "kiku.agents" and pane.floating ~= true then
+                    found = { pane = paneId, side = side, abs = childShare, container = share }
+                    return
+                end
+                walk(child, childShare)
+                if found then
+                    return
+                end
+            end
+        end
     end
-    local ratio = tonumber(root.ratio)
-    if not ratio then
-        return nil
-    end
-    return ratio, leftPane
+    walk(root, 1)
+    return found
 end
 
---- 切换标签页时若侧栏比例偏离参照值，就分步拉回。
---- Tern 没有宽度 API，也没有窗格 resize 事件，只能按实测斜率反复校正。
-local function alignWidth(cx)
-    local focused = cx.session:focused()
-    local tabId = focused and cx.session:tab_of(focused)
-    if not tabId then
-        return
+--- 把某个标签页的侧栏对齐到参照的整窗比例。resize 作用在侧栏的父分隔线上，
+--- 方向由它在父分隔线哪一侧决定；步长先用实测斜率，之后按误差修正。
+local function alignTab(cx, tabId, reference)
+    local hit = locateSidebar(cx, tabId)
+    if not hit or hit.container <= 0 then
+        return false
     end
-    local ratio, pane = sidebarRatio(cx, tabId)
-    if not ratio or not pane then
-        return
+    if math.abs(hit.abs - reference) <= view.WIDTH_TOLERANCE then
+        return false
     end
-    if not state.widthRef then
-        state.widthRef = ratio
-        return
-    end
-    if not view.widthNeedsAlign(ratio, state.widthRef) then
-        return
-    end
-    local current = ratio
-    local slope = state.widthSlope
+    local dir = hit.side == 1 and "right" or "left"
+    state.widthSlope = state.widthSlope or {}
+    local slope = state.widthSlope[dir]
+    local current, pane = hit.abs, hit.pane
+    local changed = false
     for _ = 1, 3 do
-        if not view.widthNeedsAlign(current, state.widthRef) then
+        if math.abs(current - reference) <= view.WIDTH_TOLERANCE then
             break
         end
-        local cells = view.widthCells(current, state.widthRef, slope and (1 / slope) or nil)
-        if cells == 0 then
-            break
+        local cells
+        if slope then
+            cells = math.floor((reference - current) / slope + 0.5)
+            if cells == 0 then
+                cells = reference > current and 1 or -1
+            end
+        else
+            cells = 4
         end
-        pcall(function() cx.layout:resize(pane, "right", cells) end)
-        local moved = sidebarRatio(cx, tabId)
+        if cells > 40 then cells = 40 end
+        if cells < -40 then cells = -40 end
+        pcall(function() cx.layout:resize(pane, dir, cells) end)
+        changed = true
+        local moved = locateSidebar(cx, tabId)
         if not moved then
             break
         end
-        local measured = view.widthSlope(current, moved, cells)
-        if measured then
-            slope, state.widthSlope = measured, measured
+        local measured = (moved.abs - current) / cells
+        if measured ~= 0 then
+            slope, state.widthSlope[dir] = measured, measured
         end
-        current = moved
+        current = moved.abs
     end
+    return changed
+end
+
+--- 所有标签页（含其他 session）统一到参照比例；不需要切换焦点。
+alignAllWidths = function(cx)
+    if not state.enabled or not state.widthRef then
+        return 0
+    end
+    local aligned = 0
+    for _, tab in ipairs(cx.session:tabs()) do
+        if alignTab(cx, tab.id, state.widthRef) then
+            aligned = aligned + 1
+        end
+    end
+    return aligned
+end
+
+--- 切到某个标签页时校正当前这一页（焦点事件里调用）。
+local function alignFocusedWidth(cx)
+    local focused = cx.session:focused()
+    local tabId = focused and cx.session:tab_of(focused)
+    if not tabId or not state.widthRef then
+        return
+    end
+    alignTab(cx, tabId, state.widthRef)
 end
 
 local function persistRegistry()
@@ -1020,9 +1072,10 @@ local function ensureSidebars(cx)
                             local createdTab = tab.id
                             tern.timer(220, function(nextCx)
                                 if nextCx and not state.widthRef then
-                                    local settled = sidebarRatio(nextCx, createdTab)
+                                    local settled = locateSidebar(nextCx, createdTab)
                                     if settled then
-                                        state.widthRef = settled
+                                        state.widthRef = settled.abs
+                                        pcall(alignAllWidths, nextCx)
                                     end
                                 end
                             end)
@@ -1117,6 +1170,14 @@ local function activate(cx)
         return
     end
     ensureSidebars(cx)
+    if not state.widthRef then
+        local focused = cx.session:focused()
+        local hit = focused and locateSidebar(cx, cx.session:tab_of(focused))
+        if hit then
+            state.widthRef = hit.abs
+        end
+    end
+    pcall(alignAllWidths, cx)
     build(cx)
     startSampling()
     startIntents()
@@ -1149,6 +1210,22 @@ function M.register(cfg, err)
         end,
     })
     tern.command({
+        id = "align_sidebar_widths", title = "Kiku：统一所有标签页的侧栏宽度", group = "Kiku 助手",
+        keys = {},
+        run = function(cx)
+            loadState()
+            local focused = cx.session:focused()
+            local hit = focused and locateSidebar(cx, cx.session:tab_of(focused))
+            if not hit then
+                cx:toast("info", "没有可统一的侧栏", "当前标签页没有可见的 Agent 侧栏。")
+                return
+            end
+            state.widthRef = hit.abs
+            local aligned = alignAllWidths(cx) or 0
+            cx:toast("info", "已统一侧栏宽度", "以当前侧栏为基准，调整了 " .. tostring(aligned) .. " 个标签页。")
+        end,
+    })
+    tern.command({
         id = "previous_agent_pane", title = "Kiku：返回上一个工作窗格", group = "Kiku 助手",
         keys = config.agentsSidebar.previousKeybinding ~= ""
             and { config.agentsSidebar.previousKeybinding } or {},
@@ -1172,7 +1249,7 @@ function M.register(cfg, err)
         end
         schedule(cx)
         ensureSidebars(cx)
-        pcall(alignWidth, cx)
+        pcall(alignFocusedWidth, cx)
     end)
     tern.on("agent_finished", function(ev, cx)
         if not state.enabled or not ev then
@@ -1256,6 +1333,7 @@ M._test = {
     jump = jump,
     confirmFocus = confirmFocus,
     state = function() return state end,
-    alignWidth = alignWidth,
+    alignTab = alignTab,
+    alignAllWidths = alignAllWidths,
 }
 return M

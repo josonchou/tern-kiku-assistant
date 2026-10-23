@@ -259,25 +259,29 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     eq(toastTitle ~= nil, true, "failed switch explains rejection")
 
 
-    -- 切换标签页时按参照比例校正侧栏宽度；偏离不足或结构不符时不动。
+    -- 侧栏宽度：按整窗绝对比例对齐，递归任意层级；浮动或无侧栏时不动。
     addPane(50, "plugin", "kiku.agents")
     layoutState.ratio, layoutState.split = 0.2, "right"
     layoutState.left, layoutState.right = 50, 2
     local widthState = agents._test.state()
-    widthState.widthRef, widthState.widthSlope = nil, nil
+    widthState.widthSlope = nil
     for index = #resizes, 1, -1 do resizes[index] = nil end
-    agents._test.alignWidth(cx)
-    eq(#resizes, 0, "first sight records the reference only")
-    eq(widthState.widthRef, 0.2, "reference ratio captured")
+    eq(agents._test.alignTab(cx, 1, 0.2), false, "aligned tab needs no resize")
+    eq(#resizes, 0, "no resize when already aligned")
     layoutState.ratio = 0.203
-    agents._test.alignWidth(cx)
-    eq(#resizes, 0, "small drift left alone")
+    eq(agents._test.alignTab(cx, 1, 0.2), false, "small drift left alone")
     layoutState.ratio = 0.15
-    agents._test.alignWidth(cx)
-    eq(#resizes >= 1, true, "large drift aligns")
+    eq(agents._test.alignTab(cx, 1, 0.2), true, "large drift aligns")
     eq(math.abs(layoutState.ratio - 0.2) <= view.WIDTH_TOLERANCE, true, "ratio converges to reference")
-    layoutState.ratio, layoutState.split = 0.15, "down"
+    -- 侧栏移到右侧分支时方向相反，仍收敛到同一整窗比例。
+    layoutState.ratio, layoutState.split = 0.7, "right"
+    layoutState.left, layoutState.right = 2, 50
+    widthState.widthSlope = nil
+    eq(agents._test.alignTab(cx, 1, 0.2), true, "right-side sidebar aligns")
+    eq(math.abs((1 - layoutState.ratio) - 0.2) <= view.WIDTH_TOLERANCE, true, "right-side shares converge")
+    -- 没有侧栏的标签页不动。
+    layoutState.left, layoutState.right = 1, 2
     for index = #resizes, 1, -1 do resizes[index] = nil end
-    agents._test.alignWidth(cx)
-    eq(#resizes, 0, "non-left sidebar layout is left alone")
+    eq(agents._test.alignTab(cx, 1, 0.2), false, "tab without a sidebar is untouched")
+    eq(#resizes, 0, "no resize without a sidebar")
 end

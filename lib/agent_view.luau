@@ -172,6 +172,7 @@ end
 
 --- 侧栏宽度对齐：以 ratio 为准（Tern 没有设置宽度的 API）。
 --- 同一窗口内 ratio 与像素宽线性相关，故不同 tab 对齐比例即对齐宽度。
+-- 分隔线最小步长是 1 列（本机约 0.0076 比例 / 9.6 px），收敛下限为半列。
 M.WIDTH_TOLERANCE = 0.004
 M.WIDTH_CELLS_PER_RATIO = 132
 

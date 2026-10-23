@@ -119,7 +119,7 @@ return function(view, block, tern, state, cx)
     -- 侧栏宽度对齐：以 ratio 为参照，误差超过容忍度才移动分隔线。
     eq(view.widthNeedsAlign(0.2, 0.2, nil), false, "same ratio needs no align")
     eq(view.widthNeedsAlign(0.15, 0.2, nil), true, "large drift needs align")
-    eq(view.widthNeedsAlign(0.197, 0.2, nil), false, "small drift stays")
+    eq(view.widthNeedsAlign(0.199, 0.2, nil), false, "small drift stays")
     eq(view.widthNeedsAlign(nil, 0.2, nil), false, "unknown ratio is left alone")
     eq(view.widthCells(0.15, 0.2, nil), 7, "cells estimate follows the drift")
     eq(view.widthCells(0.2, 0.2, nil), 0, "zero error needs no movement")

@@ -4,7 +4,7 @@ Status: resolved
 Blocked by: none
 Type: task
 
-用户要求不同标签页的侧栏宽度保持一致。已确认策略：**切换时校正偏差**——切到某个标签页时，若该侧栏比例偏离参照值超过阈值，就校正一次；新建时仍按既有 `columns` 经验宽度，用户拖动仍可生效，但下次切回会被拉回。
+用户要求不同标签页的侧栏宽度保持一致。第一版只做“切换时校正”，用户实测仍不统一后改为：**启用即统一 + 每 2 秒纠偏 + 切标签页校正 + 命令重设基准**；并且不再限定“顶层左右分屏”，改为递归定位任意层级、按占整窗的绝对比例对齐。
 
 ## 已核验事实
 
@@ -16,19 +16,20 @@ Type: task
 ## 实现
 
 - `lib/agent_view.luau`：`WIDTH_TOLERANCE = 0.004`、`WIDTH_CELLS_PER_RATIO = 132`、`widthNeedsAlign`、`widthCells`、`widthSlope` 纯函数。
-- `lib/agents.luau`：`sidebarRatio` 只接受“侧栏位于左分支且 `split == "right"`”的布局，其余结构（被移动、浮动、缩放、非左右分屏）不做猜测；`alignWidth` 在 `focus` 事件里同步执行，最多 3 次迭代，用实测斜率修正步长。
+- `lib/agents.luau`：`locateSidebar` 递归遍历布局树，累计侧栏占整窗的绝对比例并记录父分隔线侧向（支持嵌套、上下分屏、侧栏在右分支），浮动窗格不处理；`alignTab` 按实测斜率迭代最多 3 次；`alignAllWidths` 遍历所有标签页（含其他 session）并可直接作用于非活动标签页；`alignFocusedWidth` 挂在 `focus` 事件；`tick` 每 2 秒对齐一次；命令 `align_sidebar_widths` 以当前页为基准立即重设。
 - 参照比例：首次由“创建侧栏后 220 ms 的稳定值”记录，避免取到 `applyWidth` 收缩过程中的过渡宽度；此后固定，不随切换漂移。
 
 ## 验收
 
-- 断言：`tests/agent_validation.py` 103 条（含纯函数 10 条）、`tests/agents_validation.py` 61 条（含 6 条 alignWidth 行为）。
-- 隔离真实 Tern：两个标签页初始比例 0.1040 / 0.1108，切换后收敛到 0.1040 / 0.1029（差 0.0011）；把 A 拖到 0.2760 后切走再切回，0.35 s 内回到 0.1055，与 B 的 0.1029 相差 0.0026。
-- 未改动用户布局的其他部分，侧栏被移动或非左右分屏时不做任何调整。
+- 断言：`tests/agent_validation.py` 103 条（含纯函数 10 条）、`tests/agents_validation.py` 64 条（含宽度对齐行为）。
+- 隔离真实 Tern 三标签页：初始 0.12125 / 0.25143 / 0.24750 → 自动统一到 0.12125 / 0.12250 / 0.12332（最大差 0.0021，约 2.7 px）；拖动 +12 列后约 2 秒被拉回；非活动标签页直接 `resize` 生效；统一命令返回 ok。
+- 断言：`agent_validation` 103 条、`agents_validation` 64 条。
 
 ## Result
 
 提交：`见随附的 feat(agents) 提交`
 
 - 校正只改变侧栏所在分隔线，并在切换的同一回调内完成，不引入额外等待。
-- 已知边界：Tern 在窗口整体缩放时保持比例而非绝对列数，因此“一致”指比例一致；像素级完全一致取决于窗口宽度与分隔线取整，实测残差通常在 0–4 px。
+- 精度边界：分隔线最小步长 1 列（本机约 9.6 px ≈ 0.0076 比例），容忍度取半列 0.004，因此残差为半列以内（约 5 px），无法像素级完全相同；窗口整体缩放保持比例。
+- 生效条件：逻辑位于窗口半部 `lib/agents.luau`，仅 `tern plugin reload` 不保证重载窗口半部，需 `touch window.luau`。
 - 未验证：多显示器不同缩放比例、远程 host 的布局。
