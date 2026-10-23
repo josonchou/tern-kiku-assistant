@@ -724,6 +724,10 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 
 `.scratch/agent-sidebar-actions/evidence/`：`e2e-tree.png`（完整树与 `×`）、`e2e-attention.png`（关注空态）、`e2e-actions.png`（对象选择）、`e2e-details2.png`（详情）、`u5-*.png`（描边对照与限制）、`baseline.json`（改动前点击基线）。
 
+### 最终回归冒烟（收尾时重跑）
+
+同一隔离流程在最终 HEAD 上复跑：启用侧栏后卡片可点，同标签页点击到实际聚焦 40.6 ms；`×` 关闭控件可见并直接关闭空闲终端；标签页随后只剩侧栏，孤儿清理关闭侧栏并由 Tern 关闭空标签页（`panes`/`tabs` 归零）。实例与临时目录已关闭清理。
+
 ### 未验证
 
 - 关注入口的真实跳转延迟与跨 host 切换（无可用远程 host）。
