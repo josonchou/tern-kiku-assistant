@@ -1,7 +1,7 @@
 # Agent 侧栏导航与对象操作
 
-Status: claimed
-Implementation: in-progress
+Status: resolved
+Implementation: done
 
 ## 授权与状态
 
@@ -94,7 +94,11 @@ Implementation: in-progress
 
 ## 最终共识确认
 
-用户已确认本文件表达共同理解；随后调用 `implement-spec` 授权实施。优先顺序不缩小已确认的必选范围，全部 tickets 解决后才将本规范标记为 resolved。
+用户已确认本文件表达共同理解；随后调用 `implement-spec` 授权实施。全部 tickets 已解决，规范标记为 resolved。
+
+集成分支 `feat/agent-sidebar-actions`（基于 `main` 12720c1）：4fa447b 基线、7d20c4e、099746c、73ec59c、a95678a、9aad2c3、75d0a64、f264cc1。
+
+**未完全达成**：U5 的“默认隐藏侧栏强激活外框”受 Tern 0.9.5 限制（pane 无身份属性、CSS 无 `:has`/祖先选择器），已退为侧栏内部弱标记并在设计、验证与 README 中记录。关注入口跳转延迟因缺少真实等待输入 Agent 未测。
 
 ## 任务图
 

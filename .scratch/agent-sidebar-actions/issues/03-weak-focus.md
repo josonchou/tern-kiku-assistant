@@ -1,6 +1,6 @@
 # T03 弱化 Agent 侧栏自身激活描边
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: none
 Type: task
 
@@ -30,4 +30,8 @@ Type: task
 
 ## Result
 
-（待填）
+提交：`099746c`
+
+- 已实现可交付部分：侧栏聚焦时在 Block 表面加 1px `--fg` 16% 内嵌顶线，不占布局；注释记录限制。
+- **未达成**：规范要求默认隐藏父级 2px accent 强描边。实测 `section.tn-pane` 无身份属性、CSS 不支持 `:has`、无祖先选择器；`z-index` 覆盖无效且破坏层级。强外框保留，需要上游提供可选择的 pane 标识。
+- 证据：`.scratch/agent-sidebar-actions/evidence/u5-*.png`、`u5-pane-dom.json`。

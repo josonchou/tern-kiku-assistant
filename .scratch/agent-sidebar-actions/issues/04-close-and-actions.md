@@ -1,6 +1,6 @@
 # T04 定向安全关闭与对象上下文启动
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 Type: task
 
@@ -40,4 +40,9 @@ Type: task
 
 ## Result
 
-（待填）
+提交：`a95678a`
+
+- 实现：`act="close"` 核验 pane/host/session/tab 后 `focus → close_pane → 恢复焦点`，内部聚焦被抑制；成功以 pane 消失为准并清理活动/已见/完成；`act="tool"` 以显式对象上下文启动；返回命令 `previous_agent_pane` 与 `previousKeybinding`。
+- 修复（审查后，f264cc1）：跨 session 对象先 `sessions:switch` 再创建；关闭失败明确提示；对象目录改用 `PaneInfo.cwd`。
+- 原生验证：guarded close 目标消失且焦点恢复；dirty file pane 的 Save/Don't Save/Cancel 均按预期；跨 session omp 新标签页落在对象会话且 cwd 正确；临时终端同样在对象会话。
+- 未验证：跨 host；多窗口并发。

@@ -1,6 +1,6 @@
 # T01 窗口侧：统一切换核心与访问历史
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: none
 Type: task
 
@@ -34,4 +34,9 @@ Type: task
 
 ## Result
 
-（待填）
+提交：`7d20c4e`
+
+- 实现：`lib/agents.luau` 统一 jump 到达确认（`session:focused()`）；意图轮询默认 40ms，只应用最新 seq；`internalFocus` 抑制内部聚焦；窗口内存访问历史与往返；行模型补 `cwd`/`paneKind`/`risk` 并纳入签名；新增 `agents.view` 键。
+- 新增独立 harness `tests/agents_code.luau` + `tests/agents_validation.py`（fake tern/cx 驱动真实 `lib/agents.luau`）。
+- 验证：两个测试入口通过（93 / 41→55 条）；`luau-analyze` 无错误。
+- 未验证：真实 GUI 的到达确认时序（在 T05 验收中覆盖点击/Enter/返回延迟）。

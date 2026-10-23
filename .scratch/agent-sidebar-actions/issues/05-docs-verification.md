@@ -1,6 +1,6 @@
 # T05 文档、延迟验收与回归
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01, 02, 03, 04
 Type: task
 
@@ -26,4 +26,10 @@ Type: task
 
 ## Result
 
-（待填）
+提交：`75d0a64, f264cc1`
+
+- 文档：README 侧栏段、`docs/design.md` 实施结果与限制、`docs/verification.md` 新章节。
+- 延迟（30 次/入口，隔离真实 Tern）：点击 median 108.3ms / P95 123.0ms；Enter median 76.8ms / P95 120.6ms；返回扣除控制通道基线后 median 24.0ms / P95 40.8ms。均满足 P95≤150ms、最大≤250ms。
+- 快速连续 20 轮 0 失败；侧栏 pane id、几何与折叠状态前后一致。
+- **未测**：关注入口跳转延迟（无法产生真实 waiting/done Agent）、逐帧闪烁、Linux／远程。
+- 断言：93 + 55；`luau-analyze` 仅既有 `tool_identity` 警告。
