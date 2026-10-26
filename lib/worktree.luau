@@ -41,6 +41,10 @@ function M.parent(path)
     return parent and parent ~= "" and parent or "/"
 end
 
+function M.baseName(path)
+    return path:match("([^/]+)/*$")
+end
+
 function M.worktrees(output)
     local rows, row = {}, nil
     -- --porcelain -z preserves spaces, quotes, tabs, newlines and Unicode in paths.
@@ -95,14 +99,27 @@ function M.occupied(worktrees)
     return result
 end
 
-function M.targets(worktrees, currentRoot, defaultPath, dirName, home)
+-- opts: { defaultPath, worktreesPath, home }
+function M.targets(worktrees, currentRoot, dirName, opts)
     local mainRoot = worktrees[1] and worktrees[1].path or currentRoot
     local parents, seen = {}, {}
     local function add(path)
-        if not seen[path] then
+        if path and path ~= "" and not seen[path] then
             seen[path] = true
             table.insert(parents, path)
         end
+    end
+    -- The centralized directory leads: <worktreesPath>/<repository>/<name>.
+    if opts.worktreesPath ~= "" then
+        local central, err = M.absolute(opts.worktreesPath, mainRoot, opts.home)
+        if not central then return nil, err end
+        local repo = M.baseName(mainRoot)
+        if repo and worktrees[1] and worktrees[1].bare and repo:sub(-4) == ".git" then
+            repo = repo:sub(1, -5)
+        end
+        local parent = central
+        if repo then parent = central .. "/" .. repo end
+        add(parent)
     end
     -- Lazygit's model shows the current tree first, including linked trees.
     for i, row in ipairs(worktrees) do
@@ -111,15 +128,15 @@ function M.targets(worktrees, currentRoot, defaultPath, dirName, home)
     for i, row in ipairs(worktrees) do
         if i > 1 then add(M.parent(row.path)) end
     end
-    if defaultPath ~= "" then
-        local path, err = M.absolute(defaultPath, mainRoot, home)
+    if opts.defaultPath ~= "" then
+        local path, err = M.absolute(opts.defaultPath, mainRoot, opts.home)
         if not path then return nil, err end
         add(path)
     end
     if #parents == 0 then add(M.parent(mainRoot)) end
     local result = {}
     for _, parent in ipairs(parents) do
-        local path, err = M.absolute(dirName, parent, home)
+        local path, err = M.absolute(dirName, parent, opts.home)
         if not path then return nil, err end
         table.insert(result, path)
     end

@@ -69,20 +69,43 @@ function M.tier(at, now, stale)
     if age <= recent then return "recent" elseif age <= idle then return "normal" elseif age <= old then return "dim" end
     return "faint"
 end
-function M.textStyle(tier)
-    if tier == "dim" then return "muted" end
-    if tier == "faint" then return "dim" end
-    return nil
+--- 状态文字的角色名决定 CSS 颜色与状态点；working 用行内动画字形代替静态点。
+function M.statusRole(status) return "kiku.status-" .. tostring(status or "idle") end
+--- 工作树标签常与窗格标题同名（都取目录 basename），侧栏只保留能补充信息的后半段。
+function M.worktreeMeta(label, detail)
+    if type(detail) ~= "string" or detail == "" then return "" end
+    if type(label) == "string" and label ~= "" then
+        local prefix = label .. " · "
+        if detail == label then return "" end
+        if detail:sub(1, #prefix) == prefix then return detail:sub(#prefix + 1) end
+    end
+    return detail
 end
 function M.rowTone(status, tier)
     if tier == "dim" or tier == "faint" then return "muted" end
     return M.TONE[status]
 end
-function M.icon(command)
-    if M.isNull(command) then return "terminal" end
-    local name = tostring(command):lower()
-    if name:find("omp", 1, true) then return "app-omp" elseif name:find("claude", 1, true) then return "app-claude" elseif name:find("codex", 1, true) then return "app-codex" elseif name:find("hermes", 1, true) then return "app-hermes" end
-    return "brain"
+--- 图标按线索顺序匹配：agent 上报的 command 可能缺失，就用前台程序或窗格标题兜底。
+local ICON_MATCH = {
+    { "claude", "app-claude" }, { "codex", "app-codex" },
+    { "hermes", "app-hermes" }, { "omp", "app-omp" },
+}
+function M.icon(...)
+    for index = 1, select("#", ...) do
+        local value = select(index, ...)
+        if not M.isNull(value) then
+            local name = tostring(value):lower()
+            for _, rule in ipairs(ICON_MATCH) do
+                if name:find(rule[1], 1, true) then return rule[2] end
+            end
+        end
+    end
+    return nil
+end
+--- agent 行：omp 是 Tern 的原生 agent，这类窗格常常不上报 command；识别不出别的
+--- agent 时按 omp 显示，而不是退回通用图标或 terminal。
+function M.agentIcon(...)
+    return M.icon(...) or "app-omp"
 end
 function M.basename(path)
     if type(path) ~= "string" or path == "" then return "" end
@@ -161,14 +184,6 @@ function M.confirmClose(risk, confirm)
     return true
 end
 function M.isRisky(row) return row.risk == "running" or row.risk == "waiting" or row.risk == "unknown" end
-function M.closeButtonText(visible) return visible and "×" or " " end
-function M.closeButtonDimensions() return { width = 1, height = 1 } end
-function M.selectionMark(selected, attention)
-    if selected and attention then return "▶ !" end
-    if selected then return "▶" end
-    if attention then return "!" end
-    return ""
-end
 
 --- 侧栏宽度对齐：以 ratio 为准（Tern 没有设置宽度的 API）。
 --- 同一窗口内 ratio 与像素宽线性相关，故不同 tab 对齐比例即对齐宽度。

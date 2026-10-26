@@ -16,7 +16,7 @@ Status: resolved
 6. 正常移除拒绝已修改、未跟踪、忽略文件，以及没有本地／远程分支或标签保护的 Detached 提交。主工作树、锁定、prunable／路径失效、身份不符或状态未知的对象不可移除。
 7. 独立危险入口允许明确丢弃本地内容或未受保护的 Detached 提交。必须展示受影响的文件／提交风险，要求重新输入完整目标路径并明确确认无外部使用；输入不符或取消不得操作。它不能越过主工作树、锁定、使用中和身份／状态未知的保护；不 unlock、不使用双重 --force。
 8. 所有危险操作在最终确认后重读 worktree 登记、目标仓库身份、HEAD／分支、安全状态和可见使用者。预览后目标身份、内容风险列表或保护状态变化时取消本次操作，要求重新审阅，不用重试自动越过保护。Git 仍是最终并发保护；调用失败也可能已部分移除目录或登记。失败时保留剩余现场，不自动 rm、prune、删分支或强制重试，不声称事务回滚。
-9. 保留现有创建三种模式、基准分支选择、Ctrl+B → Shift+G、lazygit 对齐目录规则、defaultPath、自定义路径，以及创建后打开失败时保留 worktree 的行为。
+9. 保留现有创建三种模式、基准分支选择、Ctrl+B → Shift+G、lazygit 对齐的兄弟目录候选、defaultPath、自定义路径，以及创建后打开失败时保留 worktree 的行为。（2026-10-26 起集中默认目录改为 `~/.tern-kiku/worktrees`，见文末“后续调整”。）
 10. 新增命令 `plugin.kiku.manage_worktrees`，标题“Kiku: 管理 Git worktree”，使用原生 picker/prompt。新增字符串配置 `manageKeybinding`，空值默认不绑定。创建与管理共享一个窗口内流程锁，各级 Esc 取消不改变 Git 或关闭环境。
 
 ## 身份与安全约束
@@ -63,4 +63,14 @@ Status: resolved
 - Standards 的文案依赖与 Spec 的身份核验问题均已修复并复核；原生截图补充暴露的错误反馈及完整路径披露问题也已修复，未弱化数据保留断言。独立删除安全审查未发现达到报告门槛的问题。
 - 已检查实际基准选择、关闭确认、普通移除确认及危险风险预览截图；另有真实 Git 部分删除失败和恢复信息保留的验证。详细证据与平台边界见 `docs/verification.md`。
 - 无远端，未创建 PR 或推送；本次结案只更新状态与验证记录，不改变已验收实现。
+
+## 后续调整（2026-10-26）
+
+用户直接要求把 worktree 管理的默认目录改为 `~/.tern-kiku/worktrees`，并支持配置文件配置。该要求取代原先“不采用集中目录规则”的记录，设计记录在 `docs/design.md`「集中默认目录（2026-10-26 调整）」。
+
+- 新增字符串配置 `worktreesPath`，默认 `~/.tern-kiku/worktrees`；首个候选为 `<worktreesPath>/<仓库名>/<分支名或工作树名称>`，仓库名取主工作树目录名，裸仓库去掉结尾 `.git`。
+- 兄弟目录候选、`defaultPath`、自定义路径和三种创建模式保持不变，只是顺序调整为集中目录在最前。
+- 实现：`lib/worktree.luau` 的 `targets` 与 `baseName`、`lib/config.luau` 默认值、`window.luau` 的目录选择。
+- 回归：`tests/helpers.luau` 覆盖排序与裸仓库命名，`tests/integration.py` 覆盖默认目录、兄弟目录候选与 HOME 隔离。
+- 验证证据追加至 `docs/verification.md`「集中默认 worktree 目录」。
 

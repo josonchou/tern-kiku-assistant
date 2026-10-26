@@ -49,10 +49,11 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 插件仅在确认来源属于本机且目录可知时执行本机操作；远程上下文、主机或来源目录未知时拒绝，不把远程路径当成本机路径。配置的可执行程序路径应指向单个可执行文件，而不是 shell 命令；显式路径存在且可执行时优先，未配置、失效或不可执行时回退到本机 `PATH`，并说明实际使用路径；两者均不可用时停用相应功能并说明本机、程序、配置位置及原因。独立的 `realpath` 缺失只影响正常与危险移除，不影响创建、打开或快捷工具。命令面板会按依赖隐藏不可用的启动项；快捷键或直接调用仍会检查依赖并提示，不会先创建终端再报告缺失。
 
-快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.hide_tool`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.realpath`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；以下示例展示可配置字段，不要求覆盖现有用户配置：
+快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.hide_tool`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.realpath`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；新增 `worktreesPath` 作为集中默认目录。以下示例展示可配置字段，不要求覆盖现有用户配置：
 
 ```json
 {
+  "worktreesPath": "~/.tern-kiku/worktrees",
   "defaultPath": "../app-worktrees",
   "keybinding": "ctrl+b>shift+g",
   "manageKeybinding": "",
@@ -80,21 +81,22 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 }
 ```
 
-路径留空时使用本机 `PATH`。`defaultPath`、`keybinding` 和 `manageKeybinding` 的说明见下方“配置”。
+路径留空时使用本机 `PATH`。`worktreesPath`、`defaultPath`、`keybinding` 和 `manageKeybinding` 的说明见下方“配置”。
 
 ## Agent 侧栏
 
 **Kiku：切换 Agent 侧栏**（默认 **Ctrl+B → Shift+A**）在本机每个标签页左侧打开或关闭侧栏；**Kiku：跳到下一个需要关注的 Agent**（默认 **Ctrl+B → A**）依次聚焦“等待输入”或“完成未读”的 Agent。快捷键可在 `agentsSidebar` 配置中覆盖，不抢占裸 `Esc`／`Ctrl+C`。
 
-- 侧栏不显示标题或计数栏，直接展示会话树。列表覆盖全部会话与标签页的**所有窗格**：Agent、普通 shell，以及 Git／File／Board 等原生 block；侧栏自身与 Carly 不列出。按 host（存在多个 host 时）→ session 分组；同一 session 下的所有窗格同层并排，不按标签页分组。组头可折叠；每个窗格是**一张带浅背景与描边的圆角块**：块头是图标、标题与状态，块内缩进显示工作树目录与分支，有模型时再显示一行模型。行距按侧栏用途收紧：块内三行紧贴、块与块之间只留 2px、组头上下各留少量空隙，不再沿用 Tern 的 16px 区块间隔。点击块内任意一行都跳转；侧栏的选中态跟随 Tern 当前聚焦的 block，而不是侧栏自己的内部状态。
+- 侧栏不显示标题或计数栏，直接展示会话树。列表覆盖全部会话与标签页的**所有窗格**：Agent、普通 shell，以及 Git／File／Board 等原生 block；侧栏自身与 Carly 不列出。按 host（存在多个 host 时）→ session 分组；同一 session 下的所有窗格同层并排，不按标签页分组。组头可折叠，形如一节标题：左侧折叠箭头、组名与右对齐计数，悬停整行高亮。窗格行挂在组头下的缩进列里，用一条 1px 竖轨表示归属，自身不带描边盒子：第一行是图标、标题与状态，第二行是等宽字体的工作树／分支（左侧）与模型（右侧）。选中行使用主题色的 2px 内条加淡色底，与 Tern 自带列表一致；行距比 Tern 的 16px 区块间隔紧凑（组头间距 10px、行间 1px）。点击任意一行都跳转；侧栏的选中态跟随 Tern 当前聚焦的 block，而不是侧栏自己的内部状态。
+- 版式跟随 Tern 自身的设计词汇：标题与状态用界面字体（`--sans`），工作树、分支与模型用等宽字体（`--mono`），颜色全部取自主题 token（`--t1`～`--t4`、`--l1`～`--l3`、`--chip-bg`、`--accent`），亮度层级由实测计算样式确认，深浅主题都按同一套规则渲染。
 - Agent 使用 Tern 的五种状态；普通 shell 显示“运行中／就绪／已退出”，其他原生 block 显示“面板”。工作中的 Agent 行以旋转字形脉冲与主题色区分。
 - 保留 host／session 分组，组的位置不再随成员状态或活动时间跳动；只在组内按“等待输入 > 工作中 > 完成未读 > 空闲 > 已退出”排序，同状态按最近活动时间排序。
-- 热度沿用 2 分钟／1 小时／24 小时分档：标题从近期的淡绿、普通文字色逐步转为中性灰。热度只影响标题颜色；不额外分组、不自动删除。行距、内边距等紧凑度属于独立的外观要求（见上一条），不随热度变化。
+- 热度沿用 2 分钟／1 小时／24 小时分档：标题从近期的主文字色与更重的字重，逐步转成更淡的两级灰。热度只影响标题明度与字重；不额外分组、不自动删除。行距、内边距等紧凑度属于独立的外观要求（见上一条），不随热度变化。
 - 完成状态一直保留到该 Agent 所在标签页成为当前标签页或该窗格获得焦点；“等待输入”只在 Agent 恢复工作后清除。
-- 侧栏内 `j`/`k` 移动并跳过分组头，`Enter` 跳转，`←`/`→` 或 `h`/`l` 折叠／展开分组；鼠标点击组头同样折叠／展开，组头的 ▾/▸ 与计数保持不变。点击窗格行跳转。跳转会切换到目标 session，必要时先切换 host。
+- 侧栏内 `j`/`k` 移动并跳过分组头，`Enter` 跳转，`←`/`→` 或 `h`/`l` 折叠／展开分组；鼠标点击组头同样折叠／展开，组头的折叠箭头（展开朝下、折叠朝右）与计数保持不变。点击窗格行跳转。跳转会切换到目标 session，必要时先切换 host。
 - 侧栏只注入本机 host 的标签页。远程会话的 Agent 仍可显示并跳转，但远程标签页不会出现侧栏（需要在该机器安装本插件）。
 - 窗口半部每 1 秒采样、Block 默认每 500 ms 读取（配置 `readMs` 达到 100 ms 时 Block 沿用该值）；点击/Enter/关注/返回四类跳转共用同一「核验目标 → 切换 → 确认到达」路径，意图轮询默认 40 ms。隔离实测（macOS，控制通道开销已计入/扣除）见 `docs/verification.md`。
-- 每张窗格卡片右侧有独立的 **× 关闭**入口，与跳转区域分开：空闲窗格直接关闭；运行中、等待输入或状态未知时先弹默认取消的风险确认。确认后仍走 Tern 原生关闭，未保存内容继续由原生「保存／不保存／取消」保护。关闭成功后清理关注与访问历史；失败保留条目，不误报成功，也不删除工作树、目录或分支。
+- 每行窗格右侧有一个独立的 **× 关闭**入口，悬停该行或选中时出现（未激活时不占视觉、也不可点），与跳转区域分开：空闲窗格直接关闭；运行中、等待输入或状态未知时先弹默认取消的风险确认。确认后仍走 Tern 原生关闭，未保存内容继续由原生「保存／不保存／取消」保护。关闭成功后清理关注与访问历史；失败保留条目，不误报成功，也不删除工作树、目录或分支。
 - 底部固定 **关注** 与 **操作** 两个入口（也可用 `a` / `o`）。**关注**切换紧凑视图，只列「等待输入」与「完成未读」，不受树折叠影响，空态可切回完整树；模式按各自侧栏分别记住，跳到其他标签页不强制切换。**操作**显示当前对象并可改选（不会跳转），再提供新 omp、临时终端、lazygit 与「查看详情」；新 omp 在对象所属会话新建标签页，临时终端与 lazygit 沿用既有实例复用与安全规则，均只支持本机对象，目录未知或远程对象会说明原因。
 - **Kiku：返回上一个工作窗格**记录本次运行中当前窗口的真实访问历史（含原生点击与快捷键，不含侧栏与内部临时聚焦）。A→B→C 后返回到 B，再返回到 C；失效目标跳过。默认不绑定快捷键，可在 `agentsSidebar.previousKeybinding` 配置，命令面板始终可用。
 - 新建侧栏时以布局树最左上方的普通窗格为锚点，不再跟随当前焦点；已有侧栏不自动归位。侧栏仍是普通分屏，复杂上下布局不保证整列通高，原生移动和 zoom 仍可改变其位置或可见性。
@@ -149,25 +151,28 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 无法完整审查的嵌套仓库、子模块、嵌套 worktree、无效或锁定登记、身份未知状态均拒绝移除。正常与危险移除都拒绝目标 worktree 中未完成的 merge／autostash、cherry-pick、revert、rebase、sequencer 或 bisect 状态；请先保存需要保留的内容，再在 Git 中手动结束或中止操作。审查需要 Git 支持 `for-each-ref --include-root-refs`，且能读取目标 worktree 的 private Git 状态；不支持或无法确认时拒绝移除，不作隐式降级。安全状态读取以及普通／危险移除前的最终 Git 检查，均以命令级 `core.fsmonitor=false` 绕过陈旧文件监视缓存，不改写 Git 配置；路径安全检查依赖系统 `realpath`（macOS/Linux），命令不可用或身份无法确认时拒绝移除。
 
-## 与 lazygit 对齐的目录规则
+## worktree 目录规则
 
-对齐版本：lazygit **0.65.1**，源码固定在 commit `17cb09fa7b08bc96d9f0e81b91f4720fc1a36700`。
+新建 worktree 的默认目录是 `~/.tern-kiku/worktrees/<仓库名>/<分支名>`；`worktreesPath` 可覆盖，兄弟目录候选仍然保留。选择目录时按以下顺序生成候选：
 
-1. 列出已有 linked worktree 的父目录；从 linked worktree 发起时优先其父目录。
-2. 加入 `config.json` 中的 `defaultPath`，去重。
-3. 如果前两步都没有候选，使用主仓库的上一级目录。
-4. 在各父目录后拼接分支名或工作树名称，最后提供“其他目录…”。
+1. `worktreesPath`（默认 `~/.tern-kiku/worktrees`）下的仓库目录，再接分支名或工作树名称。仓库名取主工作树的目录名，裸仓库会去掉结尾的 `.git`。
+2. 列出已有 linked worktree 的父目录；从 linked worktree 发起时优先其父目录。
+3. 加入 `config.json` 中的 `defaultPath`，去重。
+4. 如果以上都没有候选，使用主仓库的上一级目录。
+5. 在各候选后拼接分支名或工作树名称，最后提供“其他目录…”。
 
-例如主仓库为 `/Users/you/Workspace/app`，还没有其他 worktree：
+例如主仓库为 `/Users/you/Workspace/app`，还没有其他 worktree，新分支为 `feature/login`：
 
 ```text
-/Users/you/Workspace/
-├── app/                 # 原仓库
-└── feature/
-    └── login/           # 新分支 feature/login
+~/.tern-kiku/worktrees/
+└── app/
+    └── feature/
+        └── login/           # 新分支 feature/login
 ```
 
-`defaultPath` 的相对路径以主仓库目录解析；“其他目录”输入的相对路径以来源工作树的根目录解析。两者均支持绝对路径及 `~/`。
+`worktreesPath` 和 `defaultPath` 的相对路径以主仓库目录解析；“其他目录”输入的相对路径以来源工作树的根目录解析。三者均支持绝对路径及 `~/`。`worktreesPath` 设为空字符串时关闭集中默认目录。
+
+第 2 步与 lazygit **0.65.1** 对齐，源码固定在 commit `17cb09fa7b08bc96d9f0e81b91f4720fc1a36700`。
 
 ## 配置
 
@@ -175,13 +180,15 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 ```json
 {
+  "worktreesPath": "~/.tern-kiku/worktrees",
   "defaultPath": "../app-worktrees",
   "keybinding": "ctrl+b>shift+g",
   "manageKeybinding": ""
 }
 ```
 
-- `defaultPath`：额外的默认父目录。空字符串表示只参考已有工作树，没有时回退到主仓库上一级目录。
+- `worktreesPath`：新建 worktree 的集中默认目录，默认 `~/.tern-kiku/worktrees`。其下按主工作树的目录名分仓，再拼接分支名或工作树名称；空字符串关闭该候选。
+- `defaultPath`：额外的候选父目录，排在集中默认目录和已有 worktree 父目录之后。空字符串表示不添加。
 - `keybinding`：创建 worktree 的快捷键。`>` 分隔先后按下的组合键，`+` 表示同时按下；空字符串回退到 `ctrl+b>shift+g`。
 - `manageKeybinding`：管理 worktree 的独立快捷键，格式相同；空字符串表示不绑定，仍可从命令面板运行。
 - `lazygitKeybinding`、`terminalKeybinding`、`hideToolKeybinding`、`endToolKeybinding`：对应快捷工具的可配置快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>q`、`ctrl+b>shift+q`。

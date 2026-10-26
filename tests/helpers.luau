@@ -29,14 +29,30 @@ return function(M, manager, removal)
     eq(#branches, 2)
     eq(branches[2].localName, "feature/a")
     local simple = {{path = "/repos/main"}}
-    eq(M.targets(simple, "/repos/main", "", "feature/a", "/home/u")[1], "/repos/feature/a")
+    eq(M.targets(simple, "/repos/main", "feature/a",
+        { defaultPath = "", worktreesPath = "", home = "/home/u" })[1], "/repos/feature/a")
+    local central = M.targets(simple, "/repos/main", "feature/a",
+        { defaultPath = "", worktreesPath = "~/.tern-kiku/worktrees", home = "/home/u" })
+    eq(#central, 1)
+    eq(central[1], "/home/u/.tern-kiku/worktrees/main/feature/a")
     local linked = {{path = "/repos/main"}, {path = "/trees/a"}, {path = "/other/b"}, {path = "/trees/c"}}
-    local targets = M.targets(linked, "/other/b", "../trees", "feature/a", "/home/u")
-    eq(#targets, 3)
-    eq(targets[1], "/other/feature/a")
-    eq(targets[2], "/trees/feature/a")
-    eq(targets[3], "/repos/trees/feature/a")
-    eq(#M.targets(linked, "/trees/a", "/trees", "a", "/home/u"), 2)
+    local targets = M.targets(linked, "/other/b", "feature/a",
+        { defaultPath = "../trees", worktreesPath = "~/.tern-kiku/worktrees", home = "/home/u" })
+    eq(#targets, 4)
+    eq(targets[1], "/home/u/.tern-kiku/worktrees/main/feature/a")
+    eq(targets[2], "/other/feature/a")
+    eq(targets[3], "/trees/feature/a")
+    eq(targets[4], "/repos/trees/feature/a")
+    eq(#M.targets(linked, "/trees/a", "a",
+        { defaultPath = "/trees", worktreesPath = "", home = "/home/u" }), 2)
+    local bare = M.targets({{path = "/srv/app.git", bare = true}}, "/srv/app.git", "topic",
+        { defaultPath = "", worktreesPath = "/trees", home = "/home/u" })
+    eq(#bare, 1)
+    eq(bare[1], "/trees/app/topic")
+    local noHome, noHomeErr = M.targets(simple, "/repos/main", "feature/a",
+        { defaultPath = "", worktreesPath = "~/trees", home = nil })
+    eq(noHome, nil)
+    eq(noHomeErr, "无法确定 HOME，请输入绝对路径。")
     eq(manager.sameWorktree("/repo/tree", "/repo/.git", "/repo/other", "/repo/.git"), false)
     local matches = manager.tabCandidates({
         {pane = 1, cwd = "/repo/tree/sub", tab = 11, sessionId = 1, sessionHost = 7, hostId = 7},

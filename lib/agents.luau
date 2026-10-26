@@ -52,6 +52,7 @@ local function resetState()
         rows = {},
         lastIntent = 0,
         lastFocusTarget = nil,
+        lastSeenFocus = nil,
         internalFocus = nil,
         history = view.newHistory(),
         widthRef = nil,
@@ -161,7 +162,9 @@ end
 
 local function paneIcon(pane, agent)
     if agent then
-        return view.icon(agent.command)
+        -- agent.command 在部分 Tern 构建里是 null；前台程序和标题通常仍能说明是哪个 agent，
+        -- 都识别不出时按 omp（Tern 的原生 agent）显示。
+        return view.agentIcon(agent.command, pane and pane.program, pane and pane.title)
     end
     local kind = pane and pane.kind
     if kind == "terminal" or kind == "agent" then
@@ -425,6 +428,7 @@ local function build(cx)
     local panes, tabs, sessions, hosts = maps(cx)
     local localHost = localHostId(cx)
     local focused = cx.session:focused()
+    state.lastSeenFocus = focused
     local focusedPane = focused and panes[focused]
     local sidebarFocus = nil
     local internal = state.internalFocus
@@ -611,7 +615,11 @@ local function jump(cx, pane, hostId, _sessionId, internal, seq)
         if internal then state.internalFocus = nil end
         return false
     end
-    confirmFocus(cx, pane)
+    -- layout:focus 不保证触发窗口的 focus 事件；立即采样一次，侧栏的
+    -- 选中态才不会干等到下一轮 sampleMs 才跟上新焦点。
+    if confirmFocus(cx, pane) then
+        pcall(build, cx)
+    end
     return true
 end
 
@@ -858,6 +866,17 @@ processToolIntent = function(cx, intent)
     end
 end
 
+--- Tern 不发送“切换标签页”事件，focus 事件也只覆盖窗格焦点；侧栏若只靠
+--- sampleMs 采样，切回旧标签页后选中态会停留在上一页的窗格。这里用意图轮询
+--- 顺带比对焦点，变化时安排一次采样（低频、只读 focused）。
+local function watchFocus(cx)
+    local focused = cx.session:focused()
+    if focused and focused ~= state.lastSeenFocus then
+        state.lastSeenFocus = focused
+        schedule(cx)
+    end
+end
+
 local function intentTick(cx)
     if not state.enabled then
         intentRunning = false
@@ -865,6 +884,7 @@ local function intentTick(cx)
     end
     if cx then
         pcall(processIntent, cx)
+        pcall(watchFocus, cx)
     end
     tern.timer(settings().readMs, intentTick)
 end
@@ -1358,6 +1378,7 @@ M._test = {
         state.enabled = true
     end,
     processIntent = processIntent,
+    watchFocus = watchFocus,
     build = build,
     jump = jump,
     confirmFocus = confirmFocus,

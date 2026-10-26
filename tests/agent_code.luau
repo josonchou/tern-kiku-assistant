@@ -23,12 +23,23 @@ return function(view, block, tern, state, cx)
         end
         return text
     end
+    -- 分组现在把窗格放进取名为 kiku.body 的缩进列；测试按角色摊平行级节点，
+    -- 这样断言针对行为而不是树形的偶然坐标。
     local function blocks(tree)
-        local node = tree.main
-        if node.k == "col" then
-            return node.c
+        local list = {}
+        local function walk(node)
+            for _, child in ipairs((node and node.c) or {}) do
+                local role = child.p and child.p.role
+                if role == "kiku.group" or role == "kiku.pane" then
+                    table.insert(list, child)
+                end
+                walk(child)
+            end
         end
-        return {}
+        if tree.main and tree.main.k == "col" then
+            walk(tree.main)
+        end
+        return list
     end
     local function byKey(list, key)
         for _, node in ipairs(list) do
@@ -137,7 +148,13 @@ return function(view, block, tern, state, cx)
     eq(view.basename("/work/tree/"), "tree", "basename")
     eq(view.icon("/usr/local/bin/omp"), "app-omp", "omp icon")
     eq(view.icon("claude-code"), "app-claude", "claude icon")
-    eq(view.icon(nil), "terminal", "typed shell icon")
+    eq(view.icon("work"), nil, "no match yields no icon")
+    -- agent 上报的 command 可能为空：按前台程序与标题继续识别，识别不出时按 omp 显示。
+    eq(view.agentIcon(nil), "app-omp", "agent fallback is omp")
+    eq(view.agentIcon(tern.json.null, "/opt/homebrew/bin/omp"), "app-omp", "program hint")
+    eq(view.agentIcon(nil, "node", "omp — tern-kiku-plugin"), "app-omp", "title hint")
+    eq(view.agentIcon(nil, nil, "work"), "app-omp", "unmatched hints still read as omp")
+    eq(view.agentIcon(nil, "claude"), "app-claude", "known agent wins over the default")
     eq(view.worktreeLabel("/work/tree", { root = "/work/tree", branch = "feature/x" }, "deepseek", true),
         "tree · feature/x · deepseek", "worktree label")
     eq(view.worktreeLabel("/work/plain", nil, nil, false), "plain", "plain label")
@@ -160,9 +177,12 @@ return function(view, block, tern, state, cx)
     eq(pane.p.tone, "accent", "first pane selected")
     eq(textOf(pane.c[1].c[2]), "等审批的中文标题", "pane label")
     eq(textOf(pane.c[1].c[3]), "等待输入", "pane value")
-    -- 卡片子节点：标题行、关闭行、详情行、模型行。
-    eq(textOf(pane.c[3]), "仓库 · main", "worktree line")
-    eq(textOf(pane.c[4]), "deepseek", "model line")
+    -- 窗格子节点：标题行、关闭行、元信息行（工作树左、模型右）。
+    eq(textOf(pane.c[3].c[1]), "仓库 · main", "worktree line")
+    eq(textOf(pane.c[3].c[2]), "deepseek", "model line")
+    eq(pane.c[3].p.actions, nil, "meta row bubbles to the card")
+    eq(pane.c[3].c[1].p.actions, nil, "worktree text bubbles to the card")
+    eq(pane.p.actions.click, "jump", "card remains the click target")
     eq(#byKey(list, "a12").c, 3, "head, close and detail without a model")
 
     -- j/k move across pane blocks only while the sidebar itself is focused.
@@ -172,9 +192,10 @@ return function(view, block, tern, state, cx)
     eq(closeSelected.p.role, "kiku.close", "close action is a separate node")
     eq(closeSelected.p.shrink, 0, "close action has fixed width")
     eq(closeUnselected.p.shrink, closeSelected.p.shrink, "placeholder reserves same width")
-    -- 关闭控件是可点击行（Tern 不对 text 派发 actions），文本在子节点。
-    eq(textOf(closeSelected.c[1]), "×", "selected close action appears")
-    eq(textOf(closeUnselected.c[1]), " ", "unselected close placeholder")
+    -- 关闭控件是可点击行（Tern 不对 text 派发 actions），文本在子节点；
+    -- 字形常驻，显隐与是否可点由样式表的悬停／选中规则决定。
+    eq(textOf(closeSelected.c[1]), "×", "close glyph is always rendered")
+    eq(textOf(closeUnselected.c[1]), "×", "close glyph does not depend on selection")
     st.sel = "a11"
     ok(def.key(st, { name = "j" }, cx), "j handled")
     eq(byKey(blocks(def.view(st, cx)), "a12").p.tone, "accent", "j selects next pane")
@@ -267,12 +288,19 @@ return function(view, block, tern, state, cx)
     local viewMap = view.setViewMode({ ["1"] = "tree", ["2"] = "attention" }, 1, "attention")
     eq(view.viewMode(viewMap, 1), "attention", "view scoped to sidebar")
     eq(view.viewMode(viewMap, 2), "attention", "other sidebar unchanged")
-    local closeNode = view.closeButtonDimensions()
-    local closeText = view.closeButtonText(false)
-    eq(closeNode.width, 1, "close placeholder width")
-    eq(view.closeButtonText(true) ~= "", true, "close shown for selection")
-    eq(closeText, " ", "close hidden placeholder")
-    eq(view.closeButtonDimensions().width, closeNode.width, "close slot stable")
+    -- 关闭控件是标题行之外的独立行（Tern 把点击交给最外层可点节点），
+    -- 字形常驻、显隐由样式表控制，所以任何状态下都不会只剩空槽。
+    local closeRow = byKey(blocks(def.view(st, cx)), "a12").c[2]
+    eq(closeRow.p.role, "kiku.close", "close is its own row")
+    eq(textOf(closeRow.c[1]), "×", "close glyph always present")
+    eq(closeRow.p.actions.click, "close", "close row keeps its own action")
+    -- 状态角色与工作树去重：侧栏据此上色并把重复目录名从元信息行去掉。
+    eq(view.statusRole("waiting_input"), "kiku.status-waiting_input", "status role")
+    eq(view.statusRole(nil), "kiku.status-idle", "status role fallback")
+    eq(view.worktreeMeta("Git", "douyu-web"), "douyu-web", "meta keeps a useful label")
+    eq(view.worktreeMeta("douyu-web", "douyu-web · release/1.9"), "release/1.9", "meta drops the title")
+    eq(view.worktreeMeta("douyu-web", "douyu-web"), "", "meta empty when it only repeats the title")
+    eq(view.worktreeMeta("x", nil), "", "meta empty without a detail")
     local riskyRow = { kind = "agent", id = "r", pane = 42, host = 1, session = 2, tab = 3,
         label = "危险任务", cwd = "/full/path", risk = "running", status = "working" }
     local cancelled = view.confirmClose(riskyRow.risk, function() return false end)

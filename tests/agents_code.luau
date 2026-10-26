@@ -297,4 +297,21 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     eq(math.abs(layoutState.ratio - 0.3) <= view.WIDTH_TOLERANCE, true, "dragged tab is not pulled back")
     layoutState.ratio = 0.301
     eq(agents._test.adoptUserWidth(cx), false, "noise below threshold is ignored")
+
+    -- 跳转成功后立即重采样：侧栏选中态不必等到下一个 sampleMs。
+    addPane(70)
+    agents._test.build(cx)
+    setFocused(1)
+    stored["agents.intent"] = { seq = 1000, pane = 70, host = 1, session = 1 }
+    agents._test.processIntent(cx)
+    eq(getFocused(), 70, "jump reaches the target")
+    eq(stored["agents.model"].focused, 70, "jump refreshes the model without waiting for sampling")
+
+    -- 标签页切换不会发 focus 事件：焦点轮询必须发现变化并安排采样。
+    setFocused(70)
+    agents._test.watchFocus(cx)
+    eq(agents._test.state().lastSeenFocus, 70, "unchanged focus stays observed")
+    setFocused(1)
+    agents._test.watchFocus(cx)
+    eq(agents._test.state().lastSeenFocus, 1, "changed focus is observed")
 end

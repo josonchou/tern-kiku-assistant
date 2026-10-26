@@ -137,14 +137,6 @@ end
 
 local PULSE = { "◐", "◓", "◑", "◒" }
 
-local function textStyleFor(row)
-    local style = view.textStyle(row.tier)
-    if style then
-        return style
-    end
-    return "muted"
-end
-
 --- Sidebar rows never wrap: long text cuts with an ellipsis, while status
 --- and counts keep their natural width.
 local function textNode(value, style, grow, fixed)
@@ -163,57 +155,76 @@ end
 local function groupRow(st, row)
     local folded = st.collapsed[row.id] == true
     local count = tonumber(row.count) or 0
-    local node = tern.ui.row({
-        tern.ui.node("icon", { name = row.level == 1 and "server" or "layers", tone = "muted" }),
-        textNode(row.label or "", row.level == 1 and "strong" or "muted", true),
-        textNode(count > 0 and ("· " .. tostring(count)) or "", "muted", nil, true),
-        textNode(folded and "▸" or "▾", "muted", nil, true),
-    })
+    -- Tern 自带折叠图标：展开时朝下，折叠时由样式表转回朝右。
+    local chevron = tern.ui.node("icon", { name = "chev-r" })
+    chevron.p.role = folded and "kiku.chev-closed" or "kiku.chev"
+    local label = textNode(row.label or "", nil, true)
+    label.p.role = "kiku.glabel"
+    local tally = textNode(count > 0 and tostring(count) or "", nil, nil, true)
+    tally.p.role = "kiku.count"
+    local node = tern.ui.row({ chevron, label, tally })
     node.p.key = row.id
     node.p.role = "kiku.group"
+    -- 主机组只在多个 host 并存时出现，用更弱的语气与 session 组分出层级。
+    if row.level == 1 then
+        node.p.tone = "muted"
+    end
     -- "toggle" is Tern's own disclosure action: it never reaches `event`, and
     -- a plain row is not collapsible. A custom name keeps the click ours.
     node.p.actions = { click = "fold" }
     return node
 end
 
+-- 每个窗格两行：标题行（图标、标题、状态）与元信息行（工作树、模型）。
+-- 颜色、缩进与悬停都由侧栏样式表按角色给出，节点本身只负责结构。
 local function paneBlock(st, row, selectedPane)
-    local style = view.textStyle(row.tier)
-    local value = row.value or view.LABEL[row.status] or ""
+    local status = row.status or "idle"
+    local value = row.value or view.LABEL[status] or ""
     if row.status == "working" then
         value = PULSE[(st.pulse or 0) % #PULSE + 1] .. " " .. value
     end
     local title = textNode(row.label or "", nil, true)
     title.p.role = "kiku.heat." .. (row.tier or "normal")
+    local statusText = textNode(value, nil, nil, true)
+    statusText.p.role = view.statusRole(status)
     -- Tern 只对 row/col 派发 actions；text 上的点击会冒泡成卡片跳转。
-    local closeLabel = textNode(view.closeButtonText(st.sel == row.id), "muted", nil, true)
+    -- 字形始终存在，显隐交给样式表：悬停或选中时整块淡入，避免出现空槽。
+    local closeLabel = textNode("×", nil, nil, true)
     local close = tern.ui.row({ closeLabel })
     close.p.key = row.id .. "~x"
     close.p.role = "kiku.close"
     close.p.shrink = 0
     close.p.actions = { click = "close" }
     local head = tern.ui.row({
-        tern.ui.node("icon", { name = row.icon, tone = row.tone or view.TONE[row.status] or "muted" }),
-        title, textNode(value, style, nil, true),
-        textNode(view.selectionMark(st.sel == row.id, row.status == "waiting_input" or row.status == "done"), "muted", nil, true),
+        tern.ui.node("icon", { name = row.icon or "terminal" }),
+        title, statusText,
     })
     head.p.key = row.id .. "~h"
+    head.p.role = "kiku.head"
     head.p.actions = { click = "jump" }
     -- Tern 把点击交给最外层可点节点，关闭行不能嵌在可跳转的标题行里。
     local children = { head, close }
-    if row.detail and row.detail ~= "" then
-        local line = textNode(row.detail, textStyleFor(row))
-        line.p.key = row.id .. "~d"
-        line.p.role = "kiku.detail"
-        line.p.actions = { click = "jump" }
-        table.insert(children, line)
-    end
-    if row.model and row.model ~= "" then
-        local line = textNode(row.model, "dim")
-        line.p.key = row.id .. "~m"
-        line.p.role = "kiku.detail"
-        line.p.actions = { click = "jump" }
-        table.insert(children, line)
+    local meta = view.worktreeMeta(row.label, row.detail)
+    local model = row.model or ""
+    if meta ~= "" or model ~= "" then
+        local cells = {}
+        if meta ~= "" then
+            local line = textNode(meta, nil, true)
+            line.p.key = row.id .. "~d"
+            line.p.role = "kiku.branch"
+            table.insert(cells, line)
+        end
+        if model ~= "" then
+            local line = textNode(model, nil, nil, true)
+            line.p.key = row.id .. "~m"
+            line.p.role = "kiku.model"
+            table.insert(cells, line)
+        end
+        -- 元信息行不单独派发动作：Tern 的事件 id 里没有无 key 父行的裸 id，
+        -- 点在行内空白处会收不到任何映射；让它冒泡到整张卡片统一跳转。
+        local node = tern.ui.row(cells)
+        node.p.role = "kiku.meta"
+        table.insert(children, node)
     end
     local block = tern.ui.col(children)
     block.p.key = row.id
@@ -223,6 +234,52 @@ local function paneBlock(st, row, selectedPane)
         block.p.tone = "accent"
     end
     return block
+end
+
+--- 组头是一节标题，组内窗格缩进并挂一条竖轨（样式表按角色绘制）；
+--- 折叠时整列一起消失。子节点先收集再建列：Tern 只认创建时传入的子节点。
+local function materialize(items)
+    local out = {}
+    for _, item in ipairs(items) do
+        if item.row then
+            table.insert(out, item.row)
+            if #item.children > 0 then
+                local body = tern.ui.col(materialize(item.children))
+                body.p.role = "kiku.body"
+                table.insert(out, body)
+            end
+        else
+            table.insert(out, item)
+        end
+    end
+    return out
+end
+
+local function treeBlocks(st, rows, selectedPane)
+    local roots, stack, depth = {}, {}, 0
+    local function parentChildren()
+        local parent = depth > 0 and stack[depth] or nil
+        return parent and parent.children or roots
+    end
+    for _, row in ipairs(rows) do
+        if row.kind == "agent" then
+            table.insert(parentChildren(), paneBlock(st, row, selectedPane))
+        else
+            local level = tonumber(row.level) or 1
+            for index = depth, level, -1 do
+                stack[index] = nil
+            end
+            if depth >= level then
+                depth = level - 1
+            end
+            -- 单 host 时只有 level 2 的组，父级直接是根。
+            local group = { row = groupRow(st, row), children = {} }
+            table.insert(parentChildren(), group)
+            stack[level] = group
+            depth = level
+        end
+    end
+    return materialize(roots)
 end
 
 local function renderModel(model, st)
@@ -357,12 +414,15 @@ local definition = {
         actions.p.role = "kiku.control"
         controls = { attention, actions }
         local blocks = {}
-        for _, row in ipairs(rows) do
-            if row.kind == "agent" then table.insert(blocks, paneBlock(st, row, selectedPane))
-            elseif st.mode == "tree" then table.insert(blocks, groupRow(st, row)) end
+        if st.mode == "attention" then
+            for _, row in ipairs(rows) do
+                if row.kind == "agent" then table.insert(blocks, paneBlock(st, row, selectedPane)) end
+            end
+        else
+            blocks = treeBlocks(st, rows, selectedPane)
         end
         if #blocks == 0 then blocks[1] = textNode(st.mode == "attention" and "暂无需要关注的项目" or "尚无窗格", "muted") end
-        return { main = tern.ui.col(blocks), dock = tern.ui.row(controls) }
+        return { main = tern.ui.col(blocks), dock = tern.ui.col({ tern.ui.row(controls) }) }
     end,
 
     title = function(_st)

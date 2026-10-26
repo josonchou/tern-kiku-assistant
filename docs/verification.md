@@ -754,3 +754,89 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 限制：浮动窗格不参与；窗口整体缩放保持比例；多显示器不同缩放与远程 host 未验证。
 
 **生效方式**：逻辑位于窗口半部 `lib/agents.luau`，只执行 `tern plugin reload` 不一定重载窗口半部；改动后需 `touch window.luau`（或 Reload plugins 后重开窗口）才能生效。
+
+## 侧栏视觉重做（2026-10-24）
+
+隔离真实 Tern 0.9.5（私有 `TERN_CONFIG_DIR`／daemon／control socket，`tern plugin link` 本仓库），桌面解锁，窗口 1274×1398。深浅两种外观分别用命令面板的 Appearance 切换，未改系统外观。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 分组结构 | 主列子节点 = 组头行 + `kiku.body` 缩进列（x 从 16 到 26，宽 `calc(100% - 10px)` 不再溢出右边界） |
+| 窗格行 | 两段：标题行 y 高度 ≈ 19.6，元信息行 18；元信息左侧缩进 22px 与标题文字对齐 |
+| 状态色（计算样式） | `等待输入` `rgb(154,115,38)`≈`--warn`；`工作中` `rgb(175,95,0)`=主题 `--live`（本主题为橙）；`完成` `rgb(88,132,88)`≈`--ok`；空闲／已退出为 `--t3`／`--t4` |
+| 关闭槽位 | 标题行 `padding-right:14px` 生效后，状态文字右缘 291.2，× 槽位 293.5–309.7，实测不重叠（修正前状态右缘 307.4 与 × 叠字） |
+| 选中态 | `data-tone="accent"` 行 12% 主题色底 + `inset 2px 0 0` 内条；右侧 `▶` 标记已移除 |
+| 折叠 | 点击组头：20 → 11 行，再点回 20 行（`tree '.sf-main .sf-row'` 计数） |
+| 行点击跳转 | 侧栏聚焦时点击窗格行，焦点从 `Agents` 切到 `tern-kiku-plugin` |
+| × 关闭 | 选中行点击 × 后 pane 数 3 → 2，空闲窗格直接关闭，无错误通知 |
+| 宽度 | 155px（极窄）与 355px（接近用户侧栏）都无截断溢出，元信息行按 `truncate:end` 收尾 |
+| 深浅外观 | Appearance 切 Dark（anthracite）／Light 各截图一次，token 全部走 `light-dark()`，无硬编码颜色 |
+| 断言 | `agent_validation` 107 条（新增状态角色 2 条、工作树去重 4 条）、`agents_validation` 68 条 |
+
+状态色覆盖用一次性插件副本注入合成行（含等待输入／工作中／完成／空闲／已退出与三种图标），副本在验证后删除，仓库未提交任何演示数据。
+
+限制：Tern 的 CSS 子集不支持 `:has` 与祖先选择器；flex 列的外边距缩进需要配合 `width: calc(100% - Npx)`。调试提示：角色选择器必须与节点实际 `p.role` 一致，否则规则静默不生效（本轮曾因缺少 `kiku.head` 角色误判 `padding-right` 无效）。
+
+## 关闭控件与底部入口（2026-10-24 复查）
+
+用户反馈“关闭按钮太丑”“悬停时只有一个空槽、没有图形”“下面两个按钮难看”。隔离真实 Tern，深色外观。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 空槽问题 | 关闭字形改为常驻节点；`dump` 显示关闭行 16×16，选中行 `opacity: 1`，其余行 `opacity: 0` |
+| 图形来源 | 关闭行内的 `.sf-text` 计算字号为 `0px`、`opacity: 0`（只留给读屏），可见十字来自 `::before`/`::after` 两条 9×1.5px 对角线 |
+| 位置 | 关闭行 `right: 3px`、`top: 2px`；标题行预留 20px，状态文字与十字间距约 8px，不再叠字 |
+| 点击 | 点击十字中心后该标签页的窗格被关闭并随原生流程消失（`tabs 4 → 3`），无错误通知 |
+| 底部入口 | 容器选择器改为 `.sf-dock > .sf-row` 后发丝线才出现（Tern 会摊平 dock 的包装列）；按钮 24px 高、10px 内边距、无填充，悬停 `--l1` |
+| 交互 | 点“关注”切到紧凑视图并显示“暂无需要关注的项目”，再点切回；点“操作”在对有选中行时弹出对象选择框 |
+| 断言 | `agent_validation` 106 条、`agents_validation` 68 条 |
+
+未验证：鼠标悬停态的淡入与悬停底色。控制端点没有移动指针或悬停的命令，只能验证选中态与 `opacity`/`pointer-events` 规则本身。
+
+## Agent 图标识别（2026-10-24）
+
+用户反馈两个 omp agent 行显示 terminal 图标。隔离真实 Tern，把真实窗格伪装成 `command = tern.json.null` 的 agent 行，再由窗口半部把 `rows` 写到临时文件核对 `icon` 字段。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `pane.program` 语义 | 前台命令运行中时 `program` 是前台程序（`run "sleep 300"` 时为 `sleep`），空闲时回到 `zsh` |
+| command 为 null + 前台是 omp | `icon = app-omp`（经 `program` 提示命中，无需 command） |
+| command 为 null + 前台是 zsh／标题无关键词 | `icon = app-omp`（按 omp 默认），不再退化成 `terminal` |
+| 普通 shell | 同一次采样里未伪装成 agent 的窗格仍是 `icon = terminal` |
+| 渲染 | 伪装成 agent 的行显示 omp 徽标，普通 shell 行显示 terminal 方块 |
+| 断言 | `agent_validation` 111 条（新增 5 条图标兜底）、`agents_validation` 68 条 |
+
+## 集中默认 worktree 目录（2026-10-26）
+
+新建 worktree 的首个候选改为 `<worktreesPath>/<仓库名>/<分支名>`；`worktreesPath` 默认 `~/.tern-kiku/worktrees`，可在 `config.json` 覆盖，空字符串关闭该候选。隔离真实 Tern 0.9.5 运行 `python3 tests/integration.py`（非原生 `tern serve`、私有 `TERN_CONFIG_DIR`／daemon／control socket，测试进程与插件 HOME 均指向临时目录，避免写入真实 `~/.tern-kiku`）。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 默认目录 | 首次创建的定位选择框首行为 `<测试HOME>/.tern-kiku/worktrees/项目 with spaces/feature/login-test`；创建后该目录存在、分支为 `feature/login-test`，选择框截图见 `shots/serve/location-picker.png` |
+| 兄弟目录候选 | 从 linked worktree 发起时，`picker down 1` 仍选中其父目录 `<测试HOME>/.tern-kiku/worktrees/项目 with spaces/feature/child` 并成功创建 |
+| 配置覆盖 | 写入 `{"worktreesPath": "~/trees"}` 并重载后，首行变为 `<测试HOME>/trees/项目 with spaces/configured-worktrees`，后续创建落在该目录 |
+| 实际落盘 | 默认目录下生成 `项目 with spaces/{available,collision,feature/login-test,feature/child,scratch,…}`；覆盖目录下生成 `项目 with spaces/{configured-worktrees,session-closed}` |
+| 裸仓库命名 | `tests/helpers.luau`：主工作树 `/srv/app.git` 且 `bare` 时生成 `/trees/app/topic` |
+| 缺 HOME | `tests/helpers.luau`：`~/trees` 在无 HOME 时返回「无法确定 HOME，请输入绝对路径。」，创建流程报错而非静默改用其他目录 |
+| 回归 | 完整 84 组 PASS，覆盖三种创建模式、基准分支、目录冲突重试、关闭与正常／危险移除 |
+
+报告：`/private/var/folders/wh/t3q86s6918nfqd3r15m8_f6w0000gq/T/tern-kiku-test-37ea0tdi/report.json`。
+
+限制：Tern 会在 `state`／`tree` 中把测试 HOME 缩写为 `~`，测试用 `host_path` 展开；会话关闭时的长路径提示仍会被 Tern 按渲染宽度裁掉尾部，断言改为“可见文本是完整报告 `原因 · 路径` 的按序前缀”，不声称完整路径在提示树中可见。
+
+
+## 侧栏点击与选中态同步修正（2026-10-26）
+
+用户反馈“侧栏条目经常点不动、Block 选中态与焦点不同步”。在隔离真实 Tern 0.9.5（私有 `TERN_CONFIG_DIR`／daemon／control socket、`tern plugin link` 本仓库）复现并修复。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 元信息行空白处 | 修复前点击行右端只让侧栏获得焦点，不跳转；修复后点击同一坐标切到 `alpha` 窗格，选中行同步为 `alpha` |
+| 标题行点击 | 修复前后均能跳转；修复后 `.sf-col[data-tone="accent"]` 在 28ms 内（单条 `tree` 轮询）切到目标行 |
+| 标签页切换 | 修复前切回旧标签页只能等下一轮采样（默认约 1s；`sampleMs` 调成 60s 时基本不刷新）；修复后约 0.3s 内收敛到该页恢复的焦点（60s 采样下仍生效，证明不是采样兜底） |
+| 关闭控件 | 选中行点击 `×` 关闭目标；未选中且未悬停时保持不可见不可点（合成点击不命中，符合设计） |
+| 折叠／展开 | 组头折叠后行隐藏，展开后行恢复；恢复后点击行仍能跳转 |
+| 代码级 | `agent_validation` 114 条、`agents_validation` 72 条通过；新增元信息行冒泡、跳转后立即重采样、焦点变化检测断言 |
+| 静态检查 | `luau-analyze lib/agents.luau lib/agent_block.luau` 无错误 |
+
+未验证：真实鼠标悬停淡入（控制端点无悬停命令，只验证规则与选中态）；多窗口并发焦点写入。

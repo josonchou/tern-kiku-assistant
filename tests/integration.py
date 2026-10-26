@@ -30,6 +30,7 @@ ROOT = Path(tempfile.mkdtemp(prefix="tern-kiku-test-")).resolve()
 SOCKET = ROOT / "control.sock"
 REPO = ROOT / "repos" / "项目 with spaces"
 PLUGIN = ROOT / "plugin"
+HOME_DIR = ROOT / "home"
 passed = []
 
 
@@ -137,12 +138,39 @@ def name(value):
     return picker(selected="/")
 
 
+def host_path(value):
+    """Expand Tern's HOME abbreviation, which uses the isolated test HOME."""
+    if value == "~":
+        return HOME_DIR
+    if value.startswith("~/"):
+        return HOME_DIR / value[2:]
+    return Path(value)
+
+
+def tree_texts(node):
+    texts = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            text = value.get("text")
+            if isinstance(text, str):
+                texts.append(text)
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(node)
+    return texts
+
+
 def created(path, title):
     def matches(s):
         focused = s.get("focused") or {}
         cwd = focused.get("cwd", "")
         active = [t for t in s["tabs"] if t["active"]]
-        return not s["picker"] and Path(cwd).expanduser() == path and active and active[0]["title"] == title
+        return not s["picker"] and host_path(cwd) == path and active and active[0]["title"] == title
     result = wait_for(matches, f"new tab {title}")
     assert not result["focused"].get("error"), result["focused"]
     return result
@@ -164,6 +192,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         native.check_desktop()
         SOCKET = native.socket
     REPO.mkdir(parents=True)
+    HOME_DIR.mkdir()
     git("init", "-b", "main")
     git("config", "user.name", "Kiku Test")
     git("config", "user.email", "kiku@example.invalid")
@@ -285,7 +314,8 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         env = dict(os.environ, TERN_CONFIG_DIR=str(ROOT / "config"),
                    TERN_DAEMON_SOCKET=str(ROOT / "daemon.sock"),
                    STENCIL_FIXTURE_ROOT=str(ROOT / "crates" / "tern"),
-                   STENCIL_LOG_DIR=str(ROOT / "logs"))
+                   STENCIL_LOG_DIR=str(ROOT / "logs"),
+                   HOME=str(HOME_DIR))
         if dependencies_only or restart_only or lazygit_restart_only:
             env["PATH"] = str(path_tools)
         tern = shutil.which("tern")
@@ -318,6 +348,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
                 type_text=type_text, replace_text=replace_text, begin=begin, name=name,
                 created=created, state=state, wait_for=wait_for, lua=lua, lua_json=lua_json,
                 open_repo=open_repo, record=record, configured_tools=configured_tools, path_tools=path_tools,
+                host_path=host_path,
             )
             if dependencies_only:
                 run_dependency_scenarios(harness)
@@ -402,7 +433,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         # Wait for validation to return a new prompt, retaining the rejected input.
         wait_for(lambda s: s["picker"] and s["picker"]["query"] == "../bad", "invalid name retained")
         name("feature/login test")
-        target = REPO.parent / "feature" / "login-test"
+        target = HOME_DIR / ".tern-kiku" / "worktrees" / REPO.name / "feature" / "login-test"
         assert picker()["selected"] == str(target), picker()
         ctl("shot location-picker")
         ctl("picker enter")
@@ -411,7 +442,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         assert git("rev-parse", "HEAD", cwd=target) == original_head
         assert git("status", "--porcelain") == original_status
         assert not (target / ".env").exists()
-        record("shortcut, invalid-name retry, nested name, dirty source preserved, focused named tab")
+        record("shortcut, invalid-name retry, nested name, centralized default, dirty source preserved, focused named tab")
 
         (target / "child.txt").write_text("linked tree commit\n")
         git("add", "child.txt", cwd=target)
@@ -419,6 +450,8 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         child_head = git("rev-parse", "HEAD", cwd=target)
         begin()
         name("child")
+        # The centralized default leads; the linked source parent stays the next candidate.
+        ctl("picker down 1")
         child = target.parent / "child"
         assert picker()["selected"] == str(child)
         ctl("picker enter")
@@ -493,7 +526,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         git("update-ref", "refs/heads/occupied-base", moved_base)
         name("from-occupied-base")
         based_path = Path(picker()["selected"])
-        based_path.mkdir()
+        based_path.mkdir(parents=True)
         ctl("picker enter")
         picker(selected="修改目标目录")
         ctl("picker enter")
@@ -550,7 +583,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         begin()
         name("collision")
         first = Path(picker()["selected"])
-        first.mkdir()
+        first.mkdir(parents=True)
         (first / "keep.txt").write_text("keep me")
         ctl("picker enter")
         picker(selected="修改目标目录")
@@ -604,6 +637,17 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         created(configured, "configured-test")
         record("config relative path resolves against main repository from a linked tree")
 
+        # worktreesPath replaces the centralized default directory.
+        (PLUGIN / "config.json").write_text(json.dumps({"worktreesPath": "~/trees", "keybinding": ""}))
+        ctl("plugins fixtures")
+        begin()
+        name("configured-worktrees")
+        configured_central = HOME_DIR / "trees" / REPO.name / "configured-worktrees"
+        assert picker()["selected"] == str(configured_central), picker()
+        ctl("picker enter")
+        created(configured_central, "configured-worktrees")
+        record("worktreesPath config replaces the centralized default directory")
+
         # Close the source session while Git's real checkout hook is running.
         # Creation must survive; Tern should report the path instead of opening
         # the result in an unrelated session or deleting the successful worktree.
@@ -631,7 +675,12 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
             assert time.monotonic() < deadline, tree
             time.sleep(0.1)
         hook.unlink()
-        assert str(path) in tree
+        # Tern clips long toast details to the rendered width; the visible text
+        # must still be the in-order prefix of the report, path included.
+        reported = "来源本机会话已关闭。 · " + str(path)
+        visible = [text for text in tree_texts(tree_node) if text.startswith("来源本机会话已关闭")]
+        assert visible and all(reported.startswith(text) for text in visible), visible
+        assert any(len(text) > len("来源本机会话已关闭。 · ") for text in visible), visible
         assert git("symbolic-ref", "--short", "HEAD", cwd=path) == "session-closed"
         record("successful worktree survives source-session closure and reports its path")
 

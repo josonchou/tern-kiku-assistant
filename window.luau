@@ -1064,7 +1064,11 @@ end
 
 chooseLocation = function(cx, flow)
     readWorktrees(cx, flow, function(nextCx)
-        local targets, err = git.targets(flow.worktrees, flow.root, config.defaultPath, flow.name, tern.getenv("HOME"))
+        local targets, err = git.targets(flow.worktrees, flow.root, flow.name, {
+            defaultPath = config.defaultPath,
+            worktreesPath = config.worktreesPath,
+            home = tern.getenv("HOME"),
+        })
         if not targets then fail(nextCx, flow, err); return end
         local items = {}
         for _, target in ipairs(targets) do

@@ -20,6 +20,10 @@ _Avoid_：默认主仓库、固定 main 分支
 创建新分支工作树或游离工作树所依据的已提交版本，默认是来源工作树的 HEAD。
 _Avoid_：未提交快照、工作目录副本
 
+**集中工作树目录（Central worktree directory）**：
+新建工作树默认所在的父目录，默认 `~/.tern-kiku/worktrees`，其下按主工作树目录名分仓；可用 `worktreesPath` 覆盖或关闭，只影响新建，不搬迁已有工作树。
+_Avoid_：主仓库父目录、lazygit 兄弟目录、已登记工作树
+
 **创建方式（Creation mode）**：
 目标工作树与分支的关联方式：创建新分支、检出已有分支，或保持游离 HEAD。
 _Avoid_：克隆方式
