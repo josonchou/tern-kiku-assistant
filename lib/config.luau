@@ -42,7 +42,7 @@ function M.read()
     local config = {
         defaultPath = "", worktreesPath = "~/.tern-kiku/worktrees", keybinding = "", manageKeybinding = "",
         lazygitKeybinding = "ctrl+b>alt+g", terminalKeybinding = "ctrl+b>t",
-        hideToolKeybinding = "ctrl+b>q", endToolKeybinding = "ctrl+b>shift+q",
+        endToolKeybinding = "ctrl+b>shift+q",
         executables = { git = "", lazygit = "", realpath = "" },
         agentsSidebar = copyAgents(),
     }

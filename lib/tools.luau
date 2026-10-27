@@ -106,7 +106,6 @@ local function displayTool(cx, tool, request)
         return false
     end
     tool.anchor = target
-    if request.pane ~= tool.pane then tool.lastSource = request.pane end
     cx.layout:focus(tool.pane)
     return true
 end
@@ -375,7 +374,7 @@ local function create(cx, owner, token, finish, kind, requestedPane, programs)
         originTab = owner.tab, kind = kind, host = owner.host,
         session = owner.session, cwd = owner.cwd,
         token = token, programs = programs,
-        lastSource = requestedPane, request = owner, anchor = owner.anchor, finish = finish,
+        request = owner, anchor = owner.anchor, finish = finish,
     }
     tools[key] = tool
     byPane[pane] = tool
@@ -617,29 +616,6 @@ local function leaderTool(cx)
     return (not ambiguous) and candidate or nil, ambiguous == true
 end
 
-local function hide(cx)
-    adoptRecords(cx)
-    local tool, ambiguous = leaderTool(cx)
-    if not tool then
-        if ambiguous then
-            cx:toast("error", "工具身份未确认", "当前标签页有多个浮层；请先点击要收起的浮层。")
-            return
-        end
-        cx:toast("error", "工具身份未确认", "未识别当前窗格；未执行收起操作。")
-        return
-    end
-    if not managedNow(cx, tool) then
-        cx:toast("error", "工具身份未确认", "保留当前窗格；未执行收起操作。")
-        return
-    end
-    local ok, err = cx.layout:park(tool.pane)
-    if not ok then cx:toast("error", "无法收起工具", err); return end
-    local returnPane = tool.lastSource
-    if returnPane and returnPane ~= tool.pane and sourcePane(cx, returnPane) then
-        cx.layout:focus(returnPane)
-    end
-end
-
 -- The confirmation describes the pane as it is now, not the program the tool
 -- was created for: ownership comes from the pane ID alone.
 local function describePane(pane)
@@ -763,7 +739,6 @@ function M.register(config, executableResolver, loadConfigError)
         available = function() return executableResolver:ready("git") and executableResolver:ready("lazygit") end,
         run = function(cx) open(cx, "lazygit") end,
     })
-    tern.command({ id = "hide_tool", title = "Kiku：收起工具浮窗", group = "Kiku 助手", keys = { config.hideToolKeybinding }, run = hide })
     tern.command({ id = "end_tool", title = "Kiku：结束工具浮窗", group = "Kiku 助手", keys = { config.endToolKeybinding }, run = endTool })
     tern.command({ id = "restore_tools", title = "Kiku：恢复收起的工具", group = "Kiku 助手", run = restore })
     tern.on("pane_closed", function(ev, cx)

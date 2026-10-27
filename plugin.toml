@@ -6,8 +6,10 @@ description = "在 Tern 中管理 Git 工作树，按标签页和启动目录复
 window = "window.luau"
 host = "host.luau"
 
-[[blocks]]
-id = "agents"
-title = "Agents"
-icon = "sidebar"
-palette = false
+# Agent 侧栏已下线（2026-10-27），实现保留在 lib/。重新启用时恢复下面的声明，
+# 并把 lib/features.luau 的 agentsSidebar 设为 true；两者必须同时生效。
+# [[blocks]]
+# id = "agents"
+# title = "Agents"
+# icon = "sidebar"
+# palette = false

@@ -53,7 +53,8 @@ M.agentSidebar = [[
     padding: 2px 8px 4px;
 }
 /* Group heads: a quiet section title, count right-aligned. */
-.sf-row[data-role="kiku.group"] {
+.sf-row[data-role="kiku.group"],
+.sf-row[data-role="kiku.tab"] {
     gap: 5px;
     min-height: 24px;
     margin-top: 10px;
@@ -69,7 +70,8 @@ M.agentSidebar = [[
 .sf-main > .sf-col[data-role="kiku.body"]:first-child > .sf-row[data-role="kiku.group"]:first-child {
     margin-top: 0;
 }
-.sf-row[data-role="kiku.group"]:hover {
+.sf-row[data-role="kiku.group"]:hover,
+.sf-row[data-role="kiku.tab"]:hover {
     background-color: var(--l1);
     color: var(--t1);
 }
@@ -80,14 +82,21 @@ M.agentSidebar = [[
     font-size: 10.5px;
     letter-spacing: 0.04em;
 }
-.sf-row[data-role="kiku.group"] .sf-icon {
+/* Tab head is denser than a session head and only exists for multi-pane tabs. */
+.sf-row[data-role="kiku.tab"] {
+    min-height: 22px;
+    margin-top: 0;
+}
+.sf-row[data-role="kiku.group"] .sf-icon,
+.sf-row[data-role="kiku.tab"] .sf-icon {
     flex: none;
     width: 12px;
     height: 12px;
     color: var(--t4);
     transition: transform 0.2s var(--out);
 }
-.sf-row[data-role="kiku.group"] .sf-icon .ico {
+.sf-row[data-role="kiku.group"] .sf-icon .ico,
+.sf-row[data-role="kiku.tab"] .sf-icon .ico {
     width: 10px;
     height: 10px;
 }
@@ -102,6 +111,80 @@ M.agentSidebar = [[
     color: var(--t4);
     font-variant-numeric: tabular-nums;
     font-weight: 500;
+}
+/* Shared worktree/branch of a tab, only when every pane agrees. */
+.sf-text[data-role="kiku.tabnote"] {
+    flex: none;
+    max-width: 46%;
+    color: var(--t4);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 400;
+    letter-spacing: 0;
+}
+/* Tab color: a 5px dot echoing Tern's native tab label. */
+.sf-row[data-role^="kiku.tabdot"] {
+    width: 5px;
+    height: 5px;
+    flex: none;
+    gap: 0;
+    padding: 0;
+    border-radius: 50%;
+    background-color: var(--t3);
+    overflow: hidden;
+}
+.sf-row[data-role^="kiku.tabdot"] > .sf-text {
+    font-size: 0;
+    line-height: 0;
+}
+.sf-row[data-role="kiku.tabdot-red"] { background-color: #df6b70; }
+.sf-row[data-role="kiku.tabdot-orange"] { background-color: #e5a05a; }
+.sf-row[data-role="kiku.tabdot-yellow"] { background-color: #d7b45a; }
+.sf-row[data-role="kiku.tabdot-green"] { background-color: #6fbf73; }
+.sf-row[data-role="kiku.tabdot-teal"] { background-color: #52b6a6; }
+.sf-row[data-role="kiku.tabdot-blue"] { background-color: #6aa8e8; }
+.sf-row[data-role="kiku.tabdot-purple"] { background-color: #b78cf0; }
+.sf-row[data-role="kiku.tabdot-pink"] { background-color: #e08bb8; }
+/* Layout map: nested row/col boxes, flex-grow mirrors the split ratio. */
+.sf-row[data-role="kiku.map"] {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    gap: 1px;
+    padding: 0;
+    margin-left: 2px;
+    align-items: stretch;
+    overflow: hidden;
+}
+.sf-row[data-role="kiku.mapsplit"],
+.sf-col[data-role="kiku.mapsplit"] {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 1px;
+    padding: 0;
+    align-items: stretch;
+    align-self: stretch;
+}
+.sf-col[data-role="kiku.mapcell"] {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 0;
+    padding: 0;
+    border-radius: 1.5px;
+    background-color: var(--t4);
+    opacity: 0.32;
+    align-self: stretch;
+    overflow: hidden;
+}
+.sf-col[data-role="kiku.mapcell"] > .sf-text {
+    font-size: 0;
+    line-height: 0;
+}
+.sf-col[data-role="kiku.mapcell"][data-tone="accent"] {
+    background-color: var(--accent);
+    opacity: 0.9;
 }
 /* The group body: indent plus a hairline rail, as Tern's own sections. */
 .sf-col[data-role="kiku.body"] {
@@ -178,8 +261,14 @@ M.agentSidebar = [[
 .sf-text[data-role="kiku.status-waiting_input"] {
     color: var(--warn);
 }
+@keyframes kiku-working-pulse {
+    0% { opacity: 1; }
+    50% { opacity: 0.45; }
+    100% { opacity: 1; }
+}
 .sf-text[data-role="kiku.status-working"] {
     color: var(--live);
+    animation: kiku-working-pulse 1.6s ease-in-out infinite;
 }
 /* Working rows pulse their own glyph: no second dot needed. */
 .sf-text[data-role="kiku.status-working"]::before {
@@ -207,6 +296,43 @@ M.agentSidebar = [[
 .sf-text[data-role="kiku.model"] {
     flex: none;
     color: var(--t4);
+}
+/* 同 tab 内标题重复的块：只留状态点与类型/命令，不再重复标题与 meta。 */
+.sf-col[data-role="kiku.compact"] {
+    position: relative;
+    gap: 0;
+    padding: 2px 6px;
+    border-radius: 6px;
+    transition: background-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+.sf-col[data-role="kiku.compact"]:hover {
+    background-color: var(--l1);
+}
+.sf-col[data-role="kiku.compact"][data-tone="accent"] {
+    background-color: rgb(from var(--accent) r g b/12%);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.sf-row[data-role="kiku.compact-head"] {
+    gap: 0;
+    min-height: 17px;
+    padding: 0 20px 0 0;
+}
+.sf-col[data-role="kiku.compact"] .sf-text[data-role^="kiku.status"] {
+    font-size: 11.5px;
+    color: var(--t2);
+}
+.sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-working"] {
+    color: var(--live);
+    animation: kiku-working-pulse 1.6s ease-in-out infinite;
+}
+.sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-working"]::before {
+    display: inline-block;
+}
+.sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-waiting_input"] {
+    color: var(--warn);
+}
+.sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-done"] {
+    color: var(--ok);
 }
 /* 关闭控件：独立行绝对定位回标题行右侧；十字用两条 9×1.5px 线绘制，
    悬停或选中时整块淡入，未激活时既不可见也不可点（不会只剩空槽）。 */
@@ -245,7 +371,9 @@ M.agentSidebar = [[
     transform: rotate(-45deg);
 }
 .sf-col[data-role="kiku.pane"]:hover .sf-row[data-role="kiku.close"],
-.sf-col[data-role="kiku.pane"][data-tone="accent"] .sf-row[data-role="kiku.close"] {
+.sf-col[data-role="kiku.pane"][data-tone="accent"] .sf-row[data-role="kiku.close"],
+.sf-col[data-role="kiku.compact"]:hover .sf-row[data-role="kiku.close"],
+.sf-col[data-role="kiku.compact"][data-tone="accent"] .sf-row[data-role="kiku.close"] {
     opacity: 1;
     pointer-events: auto;
 }

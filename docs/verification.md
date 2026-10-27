@@ -840,3 +840,163 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 | 静态检查 | `luau-analyze lib/agents.luau lib/agent_block.luau` 无错误 |
 
 未验证：真实鼠标悬停淡入（控制端点无悬停命令，只验证规则与选中态）；多窗口并发焦点写入。
+
+## 同 tab 分组与布局缩略图（2026-10-26）
+
+用户指出同一 tab 的多个 block 平铺后难以区分；在 HTML 形态对比中选择方案 E。隔离真实 Tern 0.9.5（私有 `TERN_CONFIG_DIR`／daemon／control socket、`tern plugin link` 本仓库副本）创建三窗格 tab（命名 `custom-framer`、`hotfix/FYDZBX`、tab 颜色 teal），并另开一个单窗格 tab。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 分组层级 | 会话树文本为 `Default4 custom-framer work · hotfix/FYDZBX 3 … work …`；多窗格 tab 有独立头，单窗格 tab 直接以普通行显示，不出现空头 |
+| 共享元信息与紧凑行 | `custom-framer` 三块标题相同、detail 一致，三行收成 `终端 · zsh`，不再重复标题与工作树；单窗格 tab 仍保留自己的 `终端 · zsh` 与 `hotfix/FYDZBX` |
+| tab 色点 | 通过 `cx.layout:color_tab(id, "teal")` 设置后，tab 头出现 5px teal 点；未设置颜色的 tab 不显示点 |
+| 缩略图 | tab 头出现 15px 三格缩略图；真实布局为 `sidebar ｜ (pane1 ｜ (pane2 ｜ pane3))`，过滤侧栏后剩三格；深色主题下选中第一块时第一格使用主题 accent，其余格保持弱灰 |
+| 选中跟随 | 侧栏自身有焦点时缩略图跟随 `st.sel`；选中块在其他 tab 或不在缩略图内时退回该 tab 的布局焦点；代码级断言覆盖两种分支 |
+| 折叠 | 点击 tab 头 chevron 后只隐藏三个窗格行，tab 头、缩略图与计数保留；再次点击展开 |
+| 单窗格 tab 的父级 | 原生评审发现单窗格 tab 曾被渲染进上一个 tab 的 body；修复为按条目 `depth` 回到 session 层，新增「single-pane tab is not nested in the previous tab」直接子级断言 |
+| 层级修复复验（布局修复后的代码） | offscreen `tern shot`（真实插件 fixture；`split right`×2、`rename custom-framer`、`tab new`）浅/深主题均显示：custom-framer 三格组头在前，单窗格 tab 行在 session 层与组头对齐，不再缩进到 tab body |
+| 主题 | 浅色下 accent 为当前主题色、tab 色点为 teal；深色下 accent 随主题变化，缩略图与色点仍可辨 |
+| 代码级 | `python3 tests/agent_validation.py --luau /opt/homebrew/bin/luau`：153 条通过；`python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau`：98 条通过 |
+| 静态检查 | `luau-analyze lib/agents.luau lib/agent_block.luau lib/agent_view.luau lib/style.luau` 无错误 |
+
+证据：`.scratch/agent-sidebar/evidence/tab-groups-light.png`、`tab-groups-dark.png`、`tab-groups-folded.png`、`tab-groups-flat-light.png`、`tab-groups-flat-dark.png`、`tab-groups-notes.json`。原生 GUI 截图用于 tab 色点、选中态与折叠；单窗格 tab 的嵌套修复发生在这些截图之后，最终层级另用包含布局修复的插件副本跑 offscreen `tern shot` 复验。桌面锁屏只阻止了原生 GUI 补拍，不影响 offscreen 复验。
+
+限制：缩略图按等分格子绘制，不还原真实 ratio；格子不单独可点；三块同名、同程序的空闲终端在紧凑行里仍只靠缩略图与选中态区分。
+
+## 侧栏定时器预算与点击不跳转（2026-10-26）
+
+用户反馈“放一段时间后点击条目不跳转，过一阵又好了”。在用户正在使用的真实 Tern 0.9.5 实例（pid 58692，11 个标签页）里定位到根因：Tern 会停用超预算插件的整个 `timer` 钩子直到重载。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 根因证据 | `~/Library/Logs/Tern/tern.log` 在 `16:42:27` 与 `19:13:18` 各有一对 `plugin hook exceeded its budget; disabled until reload plugin="kiku" hook="timer"` / `runtime error: tern: timer exceeded 50 ms`；此后点击只写意图、无人处理 |
+| 现场状态 | 用户 kv 中 `agents.handled.seq == agents.intent.seq`（436/438 等），说明窗口半部恢复后意图仍被处理；点击坐标实测能跳转，符合“时好时坏” |
+| 点击路径 | 隔离实例里按标题、状态、图标、元信息、行内空白等 8 个区域点击，全部写入意图并跳转（`intent.pane` 与目标 pane 一致，`handled == intent`） |
+| 隔离复验（最终代码） | 私有 `TERN_CONFIG_DIR`／daemon／control socket + `tern plugin link` 本仓库：14 窗格、6 标签页、2 会话；模型 seq 持续前进；跨标签页点击跳到目标 pane 且 `handled == intent`、`model.focused` 跟随 |
+| 重载 | `plugins run reload_plugins` 后模型继续更新（`updated` 前进）、点击仍能跳转 |
+| 停用再启用 | 模型重建，侧栏宽度重新收敛 |
+| 宽度对齐 | 一次启用后 5 个标签页收敛到同一宽度（192.8px；逐标签页实测 192.8–193.4px） |
+| 定时器预算 | 整个隔离场景（含点击、重载、停用启用）日志中 `exceeded its budget` 出现 0 次 |
+| 代码级 | `python3 tests/agent_validation.py --luau /opt/homebrew/bin/luau`：156 条通过；`python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau`：111 条通过。新增覆盖：预算耗尽放弃整拍且不写模型、跳转只安排防抖重建、宽度对齐每次只走一格、拖动识别忽略插件自己的 resize、停摆后重新注册定时器链、心跳渲染节流到 5 Hz |
+| 静态检查 | `luau-analyze lib/agents.luau lib/agent_block.luau lib/agent_view.luau lib/style.luau` 无错误 |
+| 用户实时实例复验 | 修复写入后 Tern 热载插件（`model.seq` 归零、`updated` 随当前时间前进）；点击跨会话 `●oh-my-pi-config`：焦点 `1267015352326 → 4294967302`、`intent 517`、`handled 517`、0.3 s 内 `model.focused` 跟上；再点回 `●douyu-web` 同样成立，焦点已还原 |
+
+限制与遗留：
+
+- 隔离实例里 `disable` → `enable` 之后，曾出现一个标签页的侧栏停在最小宽度；`cx.layout:resize` 对该窗格返回 true 却不移动分隔线（0.9.5 实测），手动拖动分隔线可恢复。对齐链每拍每页只走一格、且识别不出进展时不叠加，避免把其它窗格也收窄。
+- 冷启动时偶发 `plugin window entry failed to load ... load exceeded 50 ms`（`window.luau` 的 `require` 图在冷缓存下超过 `load` 钩子的 50 ms 预算），本次未改动加载结构。
+- Tern 会热载 `plugin link` 的插件：修复写入后用户实例已自行加载并完成上述点击复验；若其它机器上仍见到旧行为，`tern plugin reload` 或重启 Tern 即可。
+
+## 侧栏性能探针（2026-10-26）
+
+实施 P1–P5 之前的基线测量，全部在隔离真实 Tern 0.9.5（私有 config/daemon/control socket、`tern plugin link` 副本；不是 mock）。
+
+### kv 与跨边界调用成本（KvCostProbe）
+
+| 项目 | 中位数 | 样本 |
+| --- | --- | --- |
+| `tern.kv.set` 1 KiB / 4 KiB / 16 KiB / 33 KiB | 0.356 / 0.349 / 0.326 / 0.377 ms | 各 31 |
+| 连续 `get`（文件未变） | 0.0089 ms | 11 × 1000 |
+| 另一侧改写后首次 `get` | 0.060 ms | 31 |
+| `cx.session:panes()` | 0.150 ms | 100 |
+| `cx.session:tabs()` | 0.019 ms | 100 |
+| `cx.sessions:list()` | 0.0045 ms | 100 |
+| `cx.hosts:list()` | 0.0081 ms | 100 |
+| `cx.session:layout(tab).root` | 0.0127 ms | 100 |
+
+场景为 15 窗格 / 6 标签页 / 2 会话 / 1 host。`plugin-data/kiku/` 只有 `kv.json`；写入 4 KiB 后文件 56,396 → 60,510 B（+4,114 B），inode 与 mtime 变化；重复写相同值仍写盘。说明 `tern.kv.set` 一律整份重写该文件，且无“值未变跳过”的优化——去重要由插件自己做。
+
+结论：kv 写入与跨边界枚举都不是 50 ms 超时的来源（合计 < 0.6 ms/拍），P1 的收益在 Block 端少解析大表与更准的渲染判据，真瓶颈需另测。
+
+### Block 样式动画能力（CssAnimationProbe）
+
+真实 GUI 实例（`ctl window-focus on`，`ctl shot` 抓帧，非离屏渲染）注入样式表后：
+
+| 能力 | 结论 | 证据 |
+| --- | --- | --- |
+| `@keyframes` + `animation` | 可用 | `ctl stats` 的 `animating.elements` 列出图标与文本；`ctl dump` 的 opacity 与 transform 随时间变化 |
+| `::before` 上的 animation | 可用 | 伪元素区域 8,996 / 38,908 像素变化 |
+| `transition` | 可用 | 目标区域 6,520 / 131,880 像素变化，静态对照 0 |
+| 是否需要 `cx:render()` | 不需要 | 采样前后 `probe.renders` 均为 0，画面仍在动 |
+
+注入返回 `errors: []`，私有日志无 CSS 相关告警。`ctl dump` 不暴露 animation 专属字段，伪元素选择器在 dump 中返回空结果，不能据此判断不支持。
+
+结论：`working` 脉动改纯 CSS 动画可行，Lua 侧心跳渲染可归零（P4 取 CSS 分支）。
+
+### 逐段耗时基线（插桩副本，隔离实例）
+
+两轮独立测量：A 轮为 2 窗格小场景（41 次构建），B 轮为 17 窗格 / 6 标签页（227 次构建）。单位 ms，p95 或区间取自原始样本。
+
+| 段 | A 轮 | B 轮 |
+| --- | --- | --- |
+| `tick` 总计 | p95 0.311 / max 0.471 | 0.53–2.47 |
+| `build` 总计 | p95 0.311（含 tick 内） | 0.52–2.45 |
+| `build.maps`（枚举 panes/tabs/layout/sessions/hosts） | p95 0.150 | 0.23–0.69 |
+| `build.entryFor`（逐窗格） | p95 0.044 | 0.20–0.37 |
+| `build.buildRows` | p95 0.033 | 0.06–0.12 |
+| `build.signature` | p95 0.015 | 0.02–0.04 |
+| `build.writeKv`（整份 model） | 0.31–0.41 | 0.48–1.47 |
+| `build.cold`（启用后首个构建） | 0.92 / 1.21 | — |
+| `intentTick`（40 ms 链） | p95 0.125 | 0.01–0.09 |
+| `alignStep` | p95 0.093 | 0.14–0.26 |
+| `ev.focus` | p95 0.120 | — |
+| `cmd.toggle_agents_sidebar`（2 窗格） | 2.09 | — |
+| Block `refresh` 总计 | p95 0.038 | 0.17–0.26 |
+| Block `kv.get` | p95 0.076 | 0.03–0.19 |
+| Block `renderModel` | p95 0.003 | 0.009–0.013 |
+| Block `treeBlocks`（节点构造） | p95 0.283 | 0.72–1.62，p95 6.26 |
+| Block `cx:render` | p95 0.001 | 0.001–0.002 |
+| 每拍跨边界调用 | — | 19–20 次 |
+| 每拍 kv set | 0–1 次 | 0–1 次（写 model 时 7,713 B） |
+| working 脉动 | — | 22 次 render/s（多侧栏实例合计），0.02–0.03 ms/s |
+| 启用→停用→启用（17 窗格） | — | 墙钟 50–63 ms（含约 33 ms CLI+ctl 往返） |
+| 日志超预算 | 0 | 仅启动时 `hook="load"` 1 次，无 `timer` |
+
+结论：
+
+1. 稳态每拍（采样 + 意图 + 对齐 + Block 刷新）合计约 1–3 ms，占 50 ms 预算的 2–6%，**kv 与跨边界枚举都不是超时来源**，P1 的绝对收益约 1 ms/拍。
+2. Block 的 `treeBlocks` 是最大单项（17 窗格时 0.7–1.6 ms，尖峰 6.3 ms），P4 把 22 次/秒的脉动渲染归零后，Block 侧稳态开销下降约一个数量级。
+3. 启用/停用/关闭这类**一次性命令**在 17 窗格时已占 17–30 ms（扣除 CLI 往返），30 窗格 / 11 标签页时可越过 50 ms —— 这是历史 `timer` 超时最可能的来源，对应 P5 的"循环类命令可恢复队列"。
+4. 冷构建 0.9–1.2 ms，远未逼近预算；P1–P3 的改动不需要靠它。
+
+测量限制：Tern 0.9.5 在本机偶发 GUI↔daemon 握手死锁（GUI 日志 `session daemon unavailable ... os error 35`，CLI `cannot decode daemon layout`），与插件无关；两轮测量均为此重试到可用实例后完成，未触碰用户实例。B 轮未单独隔离"启用/停用"的插件内耗时，只给出墙钟上界。
+
+
+## 侧栏性能优化 P1–P5（2026-10-26）
+
+改动前实测（隔离 Tern 0.9.5，17 窗格 / 6 标签页）：`tick` 0.53–2.47 ms、`build.writeKv` 0.48–1.47 ms、Block `treeBlocks` 0.72–1.62 ms（p95 6.26）、脉动 22 次 render/s；启用/停用在 17 窗格时墙钟 50–63 ms（含 CLI 往返）。
+
+改动后（同一台机器、隔离实例；42 窗格场景为最终验收场景）：
+
+| 项目 | 结果 |
+| --- | --- |
+| kv 形状 | `agents.rows`（结构，14,060 B / 32 行）+ `agents.state`（状态，2,343 B）；`agents.model`、`agents.seen`、`agents.done`、`agents.activity` 与历史 `perf.samples` 在首次构建后删除；`agents.panes`、`agents.view` 按设计保留独立小键 |
+| 稳态写入（45 s） | 结构片 **0 次**、状态片 5 次（2.35–2.38 KB/次）；结构未变时不重写大表 |
+| 长跑写入（120 s） | 结构片 0 次、状态片 3 次（2.62 KB/次）；跨标签页点击 3/3 全部 `handled` 且焦点到达 |
+| 每拍回调 | `tick` p50 0.55 / p95 1.74 / max 3.78 ms；`build` p50 0.54 / p95 1.72；`intentTick` p95 0.33；`alignTick` p95 0.44（42 窗格场景，插桩副本） |
+| Block | `refresh` p50 0.27 / p95 0.99 / max 6.7 ms；45 s 内 3 个侧栏实例合计 render 10 次，无脉动重绘 |
+| 点击 | 侧栏聚焦时 8/8 键盘跳转与 5/5 坐标点击均写入意图、`handled==intent`、焦点到达；未聚焦首次点击由 `focus` 事件即时处理（单测覆盖） |
+| reload | `plugins run reload_plugins` 后状态片 rev 从 22 继续前进，2/2 跳转成功 |
+| 停用/启用 | 停用后结构片被清除、注册表按队列分拍关闭；重新启用后状态片 rev 23、侧栏重建 |
+| 宽度对齐 | 4 标签页、9 窗格：对齐 20 s 后稳定在 93.1 / 99.3 / 99.3 / 98.7 px，**差 6.2 px（不足一格，受 Tern 整列量化限制）**，此后不再漂移；当前页每拍优先一格，其余页由游标轮转（每拍最多 3 页） |
+| 切 tab 一致性 | 3 标签页 / 3 个侧栏实例（插桩副本按 pane 计数）：可见页内一次状态变化后，三个侧栏各自 `render` +2——隐藏页也保持最新，切过去不会先显示旧内容。曾做"只渲染可见页"的门控（隐藏页轮询 22 次、渲染 0 次），因切页闪跳已回退 |
+| 焦点同步 | 可见摘要包含 `focused`/`sidebar`/可见标签页；只换焦点也重绘并把 `sel` 移到新焦点行（单测）；可见侧栏轮询 150 ms（单测断言调度间隔）；点击行由 Block 本地先选中，随后模型确认 |
+| 滚动同步 | **不可实现（Tern 0.9.5）**：`tern.d.luau` 无滚动读写接口；只有 `list` + `max={lines=N}` 提供"选中行保持可见"；给 col 设 `max` 实测只裁剪内容（16→11 行可见）且 `ctl scroll` 无位移 |
+| 预算 | 整个验收与长跑日志中 `timer exceeded` **0 次**、`exceeded its budget` 仅在冷启动出现一次 `hook="load"`（既有问题，见下） |
+
+已知限制与未完成项：
+
+1. **嵌套分屏拒绝 resize（Tern 0.9.5）**：三标签页、四层嵌套的场景里两页收敛到同一宽度（149.2 px），第三页停在 260.3 px，周期链与显式"统一宽度"命令都无法移动它；拖动分隔线可恢复。9 标签页长跑中宽度仍处于不同收敛阶段（255–301 px），需要更长时间；4 标签页场景可稳定收敛到 6 px 内。
+2. **冷启动 `load` 超预算**：`plugin window entry failed to load ... load exceeded 50 ms` 偶发（`window.luau` 的 require 图冷缓存），与本次优化无关，未处理。
+3. **双缓冲分段构建未实现**：实测 `build` p95 1.72 ms，远低于 20 ms 预算，按测得的必要性推迟（见 `docs/design.md`）。
+
+## 收起改由 Tern 原生 park（2026-10-27）
+
+删除 `plugin.kiku.hide_tool`、`hideToolKeybinding` 与 `lib/tools.luau` 的 `hide`；恢复、结束与 `open_*` 复用继续以实时 `pane.parked` 驱动。
+
+| 检查 | 结果 |
+| --- | --- |
+| `luau-compile --binary lib/tools.luau` | 通过 |
+| `python3 -m py_compile tests/*.py` | 通过 |
+| 代码级 40 场景（`tests/code_validation.py --luau /opt/homebrew/bin/luau`） | 全部通过；含 `hide_tool` 不注册断言、原生 park 后 `restore_tools` 恢复归属 tab、`open_terminal` 复用、重载认领与孤儿恢复 |
+| 原生 Tern 套件（`tests/tools.py`、`tests/lazygit.py`） | 已改为 `cx.layout:park` 触发，**本轮未运行**（需要隔离 GUI，按用户要求不自动起窗口）；不得视为原生验收 |

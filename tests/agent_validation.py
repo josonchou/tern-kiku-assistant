@@ -48,7 +48,11 @@ tern = {
         set = function(key, value) end,
     },
     pane = { list = function() return { { pane = 1 } } end },
-    timer = function(_ms, fn) table.insert(state.timers, fn) end,
+    -- 可调用对象保留间隔，测试既能触发回调也能断言节流节奏。
+    timer = function(ms, fn)
+        table.insert(state.timers,
+            setmetatable({ ms = ms }, { __call = function(_, ...) return fn(...) end }))
+    end,
     ui = {
         span = function(text, style) return { t = text, s = style } end,
         text = function(spans) return { k = "text", p = { text = spans } } end,
@@ -57,6 +61,7 @@ tern = {
         node = function(kind, props, children) return { k = kind, p = props or {}, c = children } end,
     },
     block = { define = function(id, def) state.block = def end },
+    log = { error = function() end, warn = function() end },
 }
 tern.kv.get = function(key) return state.kv[key] end
 tern.kv.set = function(key, value) state.kv[key] = value end

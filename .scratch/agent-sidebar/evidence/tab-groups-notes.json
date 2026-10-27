@@ -1,0 +1,28 @@
+{
+  "feature": "same-tab grouping and layout map (variant E)",
+  "source": "isolated Tern 0.9.5; private TERN_CONFIG_DIR/daemon/control socket",
+  "observations": {
+    "light_three_panes": "tab head custom-framer with teal TabColor dot, shared note work · hotfix/FYDZBX, 15px map with three cells, three compact rows 终端 · zsh",
+    "dark_selection": "first compact row selected; map first cell uses the theme accent; other two cells stay dim",
+    "folded": "clicking the tab chevron hides only the three pane rows; header, map and count remain",
+    "single_pane": "second tab with one pane renders as a flat two-line row, without a tab header"
+  },
+  "caveat": "Native GUI screenshots (tab-groups-light/dark/folded) predate the flat-row nesting fix and are used for tab color, selection and fold. The final nesting is re-verified by the offscreen tern shot scenario above and by the tree-structure assertions.",
+  "tests": {
+    "agent_validation": 153,
+    "agents_validation": 98,
+    "luau_analyze": "clean"
+  },
+  "final_offscreen": {
+    "method": "tern shot with a plugin copy containing the layout fix (the later attention-order change does not affect this screenshot); fixture loading, toggle sidebar, split right twice, rename custom-framer, tab new",
+    "result": "custom-framer remains a three-pane tab group with a 15px three-cell map; the single-pane second tab renders at the session level, aligned with the tab header, not inside the previous tab body",
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "files": [
+      "tab-groups-flat-light.png",
+      "tab-groups-flat-dark.png"
+    ]
+  }
+}

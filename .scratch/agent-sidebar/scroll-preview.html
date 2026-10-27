@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>侧栏滚动一致性 · 方案对比</title>
+<style>
+  :root {
+    --bg: #16181d; --surface: #1d2026; --surface2: #23262d;
+    --fg: #d7dae0; --muted: #8b919c; --dim: #626873;
+    --border: #2c3039; --hair: #262a32;
+    --accent: #7aa2f7; --accent-bg: rgba(122,162,247,.14);
+    --ok: #7bc08a; --warn: #e0af68; --live: #bb9af7;
+    --sans: -apple-system, "SF Pro Text", "PingFang SC", sans-serif;
+    --mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans);
+    display: flex; flex-direction: column; min-height: 100%;
+  }
+  header.top {
+    padding: 18px 22px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap;
+  }
+  header.top h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+  header.top .hint { color: var(--muted); font-size: 12px; }
+  header.top .hint b { color: var(--fg); font-weight: 600; }
+  .run {
+    margin-left: auto; display: flex; gap: 8px; align-items: center;
+  }
+  button {
+    font: 12px var(--sans); color: var(--fg); background: transparent;
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+  }
+  button:hover { background: var(--surface); }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  .stage { display: flex; gap: 18px; padding: 18px 22px 26px; align-items: flex-start; flex-wrap: wrap; }
+  .panel {
+    width: 340px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .panel > .head { padding: 10px 12px 8px; border-bottom: 1px solid var(--hair); }
+  .panel > .head .name { font-weight: 600; font-size: 13px; }
+  .panel > .head .desc { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+  .tabs { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--hair); }
+  .tabs button { padding: 3px 8px; font-size: 11.5px; border-radius: 5px; }
+  .tabs button.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+  .badge { font: 11px var(--mono); padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+  .badge.good { color: var(--ok); border-color: rgba(123,192,138,.4); }
+  .badge.bad { color: var(--warn); border-color: rgba(224,175,104,.4); }
+  .viewport { height: 420px; overflow: auto; position: relative; scrollbar-width: thin; }
+  .viewport::-webkit-scrollbar { width: 8px; }
+  .viewport::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  .pad { padding: 6px 0 10px; }
+
+  /* 现状：自定义卡片行 */
+  .group { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 12px; color: var(--muted); font-size: 11.5px; cursor: pointer; }
+  .group .chev { transition: transform .12s ease; display: inline-block; }
+  .group.closed .chev { transform: rotate(-90deg); }
+  .group .count { margin-left: auto; font: 11px var(--mono); color: var(--dim); }
+  .body { padding-left: 10px; border-left: 1px solid var(--hair); margin-left: 18px; }
+  .card { position: relative; padding: 5px 10px 5px 12px; cursor: pointer; border-radius: 5px; }
+  .card:hover { background: var(--surface2); }
+  .card.sel { background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent); }
+  .card .row1 { display: flex; align-items: center; gap: 6px; }
+  .card .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .status { font: 11.5px var(--mono); color: var(--dim); }
+  .card .meta { font: 11px var(--mono); color: var(--dim); padding-left: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .x { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; opacity: 0; }
+  .card:hover .x, .card.sel .x { opacity: 1; }
+  .card .x::before, .card .x::after { content: ""; position: absolute; left: 2px; top: 6px; width: 10px; height: 1.5px; background: var(--muted); }
+  .card .x::before { transform: rotate(45deg); }
+  .card .x::after { transform: rotate(-45deg); }
+  .tabhead { display: flex; align-items: center; gap: 6px; padding: 4px 10px; color: var(--fg); font-size: 12px; cursor: pointer; }
+  .tabhead .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+  .thumb { margin-left: auto; display: flex; gap: 2px; }
+  .thumb i { width: 6px; height: 12px; background: var(--border); border-radius: 1px; display: block; }
+  .thumb i.on { background: var(--accent); }
+
+  /* 原生 list 行 */
+  .litem { display: flex; align-items: center; gap: 8px; padding: 3px 12px; cursor: pointer; font-size: 12.5px; }
+  .litem:hover { background: var(--surface2); }
+  .litem.sel { background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--accent); }
+  .litem .ic { width: 14px; text-align: center; color: var(--muted); font-size: 11px; }
+  .litem .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .litem .det { font: 11px var(--mono); color: var(--dim); }
+  .litem .val { font: 11px var(--mono); color: var(--muted); min-width: 44px; text-align: right; }
+  .empty { color: var(--dim); padding: 20px 12px; font-size: 12px; }
+
+  /* 锚定折叠 */
+  .anchor-note { color: var(--muted); font-size: 11.5px; padding: 6px 12px; border-bottom: 1px solid var(--hair); }
+
+  table.cmp { margin: 0 22px 30px; border-collapse: collapse; width: calc(100% - 44px); max-width: 980px; }
+  table.cmp th, table.cmp td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--hair); font-size: 12px; }
+  table.cmp th { color: var(--muted); font-weight: 500; }
+  table.cmp td.y { color: var(--ok); }
+  table.cmp td.n { color: var(--warn); }
+  footer { padding: 0 22px 26px; color: var(--dim); font-size: 11.5px; }
+  kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 1px 4px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>侧栏滚动一致性 · 方案对比</h1>
+  <span class="hint">场景：在 <b>标签页 1</b> 滚到底部选中 <b>TODO.md 看板</b> → 跳到 <b>标签页 2</b>。三块面板各自模拟一个标签页原生滚动状态。</span>
+  <span class="run">
+    <button class="primary" id="run">运行场景</button>
+    <button id="reset">重置</button>
+  </span>
+</header>
+
+<section class="stage">
+  <div class="panel" id="panel-a">
+    <div class="head">
+      <div class="name">A 现状（自定义行 + 分组）</div>
+      <div class="desc">保留分组头、缩略图、关闭控件；滚动位置按标签页各自保留。</div>
+      <div style="margin-top:6px"><span class="badge" id="badge-a">等待运行</span></div>
+    </div>
+    <div class="tabs"><button data-tab="1" class="on">标签页 1</button><button data-tab="2">标签页 2</button></div>
+    <div class="viewport" id="view-a"><div class="pad" id="body-a"></div></div>
+  </div>
+
+  <div class="panel" id="panel-b">
+    <div class="head">
+      <div class="name">B 原生 list 行</div>
+      <div class="desc">Tern 的 <code>list</code> + <code>max={lines=N}</code>：切页时选中行自动进入视野。</div>
+      <div style="margin-top:6px"><span class="badge" id="badge-b">等待运行</span></div>
+    </div>
+    <div class="tabs"><button data-tab="1" class="on">标签页 1</button><button data-tab="2">标签页 2</button></div>
+    <div class="viewport" id="view-b"><div class="pad" id="body-b"></div></div>
+  </div>
+
+  <div class="panel" id="panel-c">
+    <div class="head">
+      <div class="name">C 锚定折叠（保留自定义行）</div>
+      <div class="desc">跳转后只展开目标行所在的 session → tab 路径，收起其它分组，内容回到一屏内。</div>
+      <div style="margin-top:6px"><span class="badge" id="badge-c">等待运行</span></div>
+    </div>
+    <div class="tabs"><button data-tab="1" class="on">标签页 1</button><button data-tab="2">标签页 2</button></div>
+    <div class="anchor-note" id="anchor-c" hidden>已收起其它分组：只保留目标路径，选中行位于首屏。</div>
+    <div class="viewport" id="view-c"><div class="pad" id="body-c"></div></div>
+  </div>
+</section>
+
+<table class="cmp">
+  <thead><tr><th>能力</th><th>A 现状</th><th>B 原生 list</th><th>C 锚定折叠</th></tr></thead>
+  <tbody>
+    <tr><td>跳转后选中行可见</td><td class="n">否（滚动位置各自保留）</td><td class="y">是（list 保证）</td><td class="y">是（内容收进一屏）</td></tr>
+    <tr><td>分组头 / tab 缩略图 / 关闭控件</td><td class="y">保留</td><td class="n">丢失（Item 只有 icon/label/detail/value）</td><td class="y">保留</td></tr>
+    <tr><td>自由滚动查看全部行</td><td class="y">可以</td><td class="y">可以</td><td class="y">可以（收起的组可再展开）</td></tr>
+    <tr><td>折叠状态</td><td class="y">用户自己的</td><td class="n">无折叠（平铺）</td><td class="n">跳转后被改写</td></tr>
+    <tr><td>插件 API 依赖</td><td class="y">现有</td><td class="n">需重写行结构</td><td class="y">现有 + 状态片发布跳转行</td></tr>
+  </tbody>
+</table>
+
+<footer>
+  说明：三块面板的滚动都是真实 DOM 滚动，用来模拟 Tern 每个窗格各自保留的滚动位置；B 的“锁定选中行”对应 Tern 文档里
+  <code>list keeps its selected row in view only with max = {lines = N}</code>，A/C 都不依赖插件滚动 API（Tern 0.9.5 没有）。
+</footer>
+
+<script>
+const DATA = [
+  { session: "term-kiku-plugin", tabs: [
+    { tab: "main", color: "var(--warn)", panes: [
+      { title: "●term-kiku-assistant: working", meta: "term-kiku-plugin · main · DeepSeek V4.1 Flash", value: "工作中", status: "working" },
+      { title: "●term-kiku-plugin", meta: "term-kiku-plugin · main · DeepSeek V4.1 Flash", value: "工作中", status: "working" },
+    ]},
+  ]},
+  { session: "omp 配置调整", tabs: [
+    { tab: "main", color: null, panes: [
+      { title: "●oh-my-pi-config: ready", meta: ".omp · DeepSeek V4.1 Flash", value: "空闲", status: "idle" },
+      { title: ".omp", meta: "", value: "Git", status: "idle" },
+    ]},
+  ]},
+  { session: "斗鱼鸿蒙", tabs: [
+    { tab: "main", color: null, panes: [
+      { title: "●DouyuHarmony: ready", meta: "feature-7-5-0-fix-danmu", value: "空闲", status: "idle" },
+      { title: "●DouyuHarmony: ready", meta: "feature-7-5-0-fix-danmu", value: "空闲", status: "idle" },
+      { title: "TODO.md", meta: "feature-7-5-0-fix-danmu", value: "看板", status: "idle" },
+      { title: "●DouyuHarmony: ready", meta: "fix_zf_danmu", value: "空闲", status: "idle" },
+    ]},
+  ]},
+  { session: "斗鱼ERP", tabs: [
+    { tab: "main", color: null, panes: [
+      { title: "custom-framer", meta: "", value: "终端 · zsh", status: "idle" },
+      { title: "custom-framer", meta: "", value: "Git", status: "idle" },
+      { title: "plutus-share", meta: "new_bank_channel", value: "终端 · zsh", status: "idle" },
+      { title: "feature/new_bank_channel", meta: "new_bank_channel", value: "Git", status: "idle" },
+    ]},
+    { tab: "看板", color: "var(--live)", panes: [
+      { title: "TODO.md", meta: "门禁与换行修一下", value: "看板", status: "idle" },
+    ]},
+  ]},
+];
+
+// 目标：term-kiku-plugin 的 TODO.md 看板（第 3 行）。
+const TARGET = { session: "斗鱼ERP", tab: "看板", title: "TODO.md" };
+
+function rowsFor() {
+  const rows = [];
+  for (const s of DATA) {
+    rows.push({ kind: "session", label: s.session, session: s.session });
+    for (const t of s.tabs) {
+      rows.push({ kind: "tab", label: t.tab, color: t.color, session: s.session, tab: t.tab });
+      for (const p of t.panes) {
+        rows.push({ kind: "pane", ...p, session: s.session, tab: t.tab });
+      }
+    }
+  }
+  return rows;
+}
+const ROWS = rowsFor();
+
+function paneBlock(row, selected) {
+  const el = document.createElement("div");
+  el.className = "card" + (selected ? " sel" : "");
+  el.dataset.session = row.session;
+  el.dataset.tab = row.tab;
+  el.dataset.title = row.title;
+  el.innerHTML = `
+    <div class="row1">
+      <span class="ic">${row.status === "working" ? "◍" : row.value === "Git" ? "⑂" : row.value === "看板" ? "▤" : "▣"}</span>
+      <span class="title">${row.title}</span>
+      <span class="status">${row.value}</span>
+      <span class="x" aria-hidden="true"></span>
+    </div>
+    ${row.meta ? `<div class="meta">${row.meta}</div>` : ""}`;
+  el.addEventListener("click", () => {
+    document.querySelectorAll("#body-a .card.sel").forEach(n => n.classList.remove("sel"));
+    el.classList.add("sel");
+  });
+  return el;
+}
+
+function renderCustom(container, options) {
+  const collapsed = options.collapsed || new Set();
+  container.innerHTML = "";
+  for (const s of DATA) {
+    const sessionClosed = collapsed.has("s:" + s.session);
+    const g = document.createElement("div");
+    g.className = "group" + (sessionClosed ? " closed" : "");
+    g.innerHTML = `<span class="chev">▾</span><span>${s.session}</span><span class="count">${s.tabs.reduce((n, t) => n + t.panes.length, 0)}</span>`;
+    g.addEventListener("click", () => {
+      if (collapsed.has("s:" + s.session)) collapsed.delete("s:" + s.session); else collapsed.add("s:" + s.session);
+      renderCustom(container, options);
+    });
+    container.appendChild(g);
+    if (sessionClosed) continue;
+    for (const t of s.tabs) {
+      const body = document.createElement("div");
+      body.className = "body";
+      if (t.color !== null || t.panes.length > 1) {
+        const th = document.createElement("div");
+        th.className = "tabhead";
+        th.innerHTML = `${t.color ? `<span class="dot" style="background:${t.color}"></span>` : ""}<span>${t.tab}</span>
+          <span class="thumb">${t.panes.map((_, i) => `<i class="${i === 0 ? "on" : ""}"></i>`).join("")}</span>`;
+        body.appendChild(th);
+      }
+      for (const p of t.panes) body.appendChild(paneBlock({ ...p, session: s.session, tab: t.tab }, false));
+      container.appendChild(body);
+    }
+  }
+}
+
+function renderList(container, selectedTitle) {
+  container.innerHTML = "";
+  for (const row of ROWS) {
+    if (row.kind === "session") {
+      const h = document.createElement("div");
+      h.className = "litem";
+      h.style.color = "var(--muted)";
+      h.style.fontSize = "11.5px";
+      h.innerHTML = `<span class="ic">▾</span><span class="lbl">${row.label}</span>`;
+      container.appendChild(h);
+      continue;
+    }
+    const el = document.createElement("div");
+    el.className = "litem" + (row.kind === "pane" && row.title === selectedTitle ? " sel" : "");
+    el.dataset.title = row.kind === "pane" ? row.title : "";
+    el.dataset.session = row.session;
+    el.dataset.tab = row.tab;
+    if (row.kind === "tab") {
+      el.innerHTML = `<span class="ic">▤</span><span class="lbl">${row.label}</span><span class="det">tab</span>`;
+    } else {
+      el.innerHTML = `<span class="ic">${row.value === "Git" ? "⑂" : row.value === "看板" ? "▤" : "▣"}</span>
+        <span class="lbl">${row.title}</span><span class="det">${row.meta}</span><span class="val">${row.value}</span>`;
+      el.addEventListener("click", () => {
+        document.querySelectorAll("#body-b .litem.sel").forEach(n => n.classList.remove("sel"));
+        el.classList.add("sel");
+      });
+    }
+    container.appendChild(el);
+  }
+}
+
+const state = {
+  a: { tab: 1, scroll: { 1: 0, 2: 0 }, sel: null },
+  b: { tab: 1, scroll: { 1: 0, 2: 0 }, sel: null },
+  c: { tab: 1, scroll: { 1: 0, 2: 0 }, sel: null, collapsed: new Set(), anchored: false },
+};
+
+function switchTab(key, tab) {
+  const st = state[key];
+  const view = document.getElementById("view-" + key);
+  st.scroll[st.tab] = view.scrollTop;
+  st.tab = tab;
+  document.querySelectorAll(`#panel-${key} .tabs button`).forEach(b => b.classList.toggle("on", Number(b.dataset.tab) === tab));
+  if (key === "c") {
+    st.anchored = false;
+    document.getElementById("anchor-c").hidden = true;
+    st.collapsed = new Set();
+    renderCustom(document.getElementById("body-c"), st);
+  }
+  requestAnimationFrame(() => { view.scrollTop = st.scroll[tab]; });
+}
+
+for (const key of ["a", "b", "c"]) {
+  document.querySelectorAll(`#panel-${key} .tabs button`).forEach(btn => {
+    btn.addEventListener("click", () => switchTab(key, Number(btn.dataset.tab)));
+  });
+}
+
+function updateBadge(key) {
+  const badge = document.getElementById("badge-" + key);
+  if (!badge) return;
+  const view = document.getElementById("view-" + key);
+  const sel = document.querySelector(`#body-${key} .sel`);
+  if (!sel) { badge.textContent = "无选中行"; badge.className = "badge"; return; }
+  const r = sel.getBoundingClientRect();
+  const v = view.getBoundingClientRect();
+  const visible = r.top >= v.top - 1 && r.bottom <= v.bottom + 1;
+  badge.textContent = visible ? "选中行可见" : "选中行不可见（在视野外）";
+  badge.className = "badge " + (visible ? "good" : "bad");
+}
+
+function reset() {
+  state.a = { tab: 1, scroll: { 1: 0, 2: 0 }, sel: null };
+  state.b = { tab: 1, scroll: { 1: 0, 2: 0 }, sel: null };
+  state.c = { tab: 1, scroll: { 1: 0, 2: 0 }, sel: null, collapsed: new Set(), anchored: false };
+  document.getElementById("anchor-c").hidden = true;
+  renderCustom(document.getElementById("body-a"), state.a);
+  renderCustom(document.getElementById("body-c"), state.c);
+  renderList(document.getElementById("body-b"), null);
+  for (const key of ["a", "b", "c"]) {
+    document.querySelectorAll(`#panel-${key} .tabs button`).forEach(b => b.classList.toggle("on", b.dataset.tab === "1"));
+    document.getElementById("view-" + key).scrollTop = 0;
+    const badge = document.getElementById("badge-" + key);
+    if (badge) { badge.textContent = "等待运行"; badge.className = "badge"; }
+  }
+}
+
+function run() {
+  // 1) 先回到标签页 1，并把三块面板都滚到底部（模拟用户浏览底部内容）
+  for (const key of ["a", "b", "c"]) {
+    switchTab(key, 1);
+    const view = document.getElementById("view-" + key);
+    view.scrollTop = view.scrollHeight;
+    state[key].scroll[1] = view.scrollTop;
+  }
+  // 2) 选中目标行 TODO.md（标签页 1 里它就在底部附近）
+  for (const key of ["a", "b", "c"]) {
+    const scope = key === "a" ? "#body-a" : key === "b" ? "#body-b" : "#body-c";
+    document.querySelectorAll(`${scope} .card.sel, ${scope} .litem.sel`).forEach(n => n.classList.remove("sel"));
+    const target = [...document.querySelectorAll(scope + (key === "b" ? " .litem" : " .card"))]
+      .find(n => n.dataset.title === "TODO.md");
+    if (target) target.classList.add("sel");
+    state[key].sel = target || null;
+  }
+  // 3) 跳转到标签页 2：三种处理方式
+  setTimeout(() => {
+    // A：保留该标签页原有滚动位置 → 选中行不可见
+    switchTab("a", 2);
+    // B：原生 list 保证选中行在视野内
+    switchTab("b", 2);
+    requestAnimationFrame(() => {
+      const sel = document.querySelector("#body-b .litem.sel");
+      if (sel) sel.scrollIntoView({ block: "center" });
+      requestAnimationFrame(() => { state.b.scroll[2] = document.getElementById("view-b").scrollTop; });
+    });
+    // C：只保留目标路径，其它分组收起；内容一屏内，选中行可见
+    state.c.collapsed = new Set(DATA.map(s => "s:" + s.session).filter(name => name !== "s:" + TARGET.session));
+    state.c.tab = 2;
+    document.querySelectorAll('#panel-c .tabs button').forEach(b => b.classList.toggle("on", b.dataset.tab === "2"));
+    renderCustom(document.getElementById("body-c"), state.c);
+    document.getElementById("anchor-c").hidden = false;
+    document.getElementById("view-c").scrollTop = 0;
+    const sel = document.querySelector("#body-c .card.sel") || [...document.querySelectorAll("#body-c .card")].find(n => n.dataset.title === "TODO.md");
+    if (sel) sel.classList.add("sel");
+    setTimeout(() => { updateBadge("a"); updateBadge("b"); updateBadge("c"); }, 60);
+  }, 220);
+}
+
+document.getElementById("run").addEventListener("click", run);
+document.getElementById("reset").addEventListener("click", reset);
+reset();
+</script>
+</body>
+</html>

@@ -7,6 +7,8 @@ local M = {}
 
 local BLOCK_ID = "agents"
 local DEFAULT_READ_MS = 500
+--- 模型每拍写得太快（readMs 是意图链的节奏），侧栏按更稳的 150 ms 跟随焦点。
+local LOCAL_READ_MS = 150
 
 local function alive(pane)
     for _, item in ipairs(tern.pane.list()) do
@@ -30,7 +32,7 @@ local function hidden(st, row)
     local path = row.path or {}
     -- A group's own id is its last path element; collapsing it hides its
     -- children, not its header.
-    local limit = row.kind == "group" and #path - 1 or #path
+    local limit = (row.kind == "group" or row.kind == "tab") and #path - 1 or #path
     for index = 1, limit do
         if st.collapsed[path[index]] then
             return true
@@ -87,8 +89,11 @@ local function selectFirst(st)
 end
 
 local function intent(act, row, extra)
-    local previous = tern.kv.get(view.KEYS.intent)
-    tern.kv.set(view.KEYS.intent, view.nextIntent(previous, tern.now(), act, row, extra))
+    local ok, previous = pcall(tern.kv.get, view.KEYS.intent)
+    if not ok then
+        previous = nil
+    end
+    pcall(tern.kv.set, view.KEYS.intent, view.nextIntent(previous, tern.now(), act, row, extra))
 end
 
 local function jump(row)
@@ -135,7 +140,6 @@ local function spans(text, style)
     return { tern.ui.span(text, style) }
 end
 
-local PULSE = { "◐", "◓", "◑", "◒" }
 
 --- Sidebar rows never wrap: long text cuts with an ellipsis, while status
 --- and counts keep their natural width.
@@ -175,26 +179,150 @@ local function groupRow(st, row)
     return node
 end
 
+--- 缩略图用嵌套 row/col 复现布局树：右分屏是横排，下分屏是竖排；
+--- 15px 内按等分格子绘制，焦点/选中格子用 accent 标出。
+local function mapNode(node, focus)
+    if type(node) ~= "table" then
+        return nil
+    end
+    local pane = tonumber(node.pane)
+    if pane then
+        local leaf = tern.ui.node("col", { role = "kiku.mapcell" }, { tern.ui.text(" ") })
+        if pane == focus then
+            leaf.p.tone = "accent"
+        end
+        return leaf
+    end
+    local children = node.children or { node[1], node[2] }
+    local first = mapNode(children[1], focus)
+    local second = mapNode(children[2], focus)
+    if not first or not second then
+        return first or second
+    end
+    local box = tern.ui.node(node.split == "right" and "row" or "col",
+        { role = "kiku.mapsplit" }, { first, second })
+    -- 15px 缩略图里按真实比例分格会出现不足 1px 的格子；等分更能看清分屏结构。
+    first.p.grow = 1
+    second.p.grow = 1
+    return box
+end
+
+local function mapHas(node, pane)
+    if type(node) ~= "table" then
+        return false
+    end
+    local leaf = tonumber(node.pane)
+    if leaf then
+        return leaf == pane
+    end
+    local children = node.children or { node[1], node[2] }
+    return mapHas(children[1], pane) or mapHas(children[2], pane)
+end
+
+local function tabMap(row, selectedPane)
+    if type(row.map) ~= "table" or view.isNull(row.map) then
+        return nil
+    end
+    local focus = tonumber(selectedPane)
+    if not focus or not mapHas(row.map, focus) then
+        focus = tonumber(row.focus)
+    end
+    local root = mapNode(row.map, focus)
+    if not root then
+        return nil
+    end
+    local map = tern.ui.row({ root })
+    map.p.role = "kiku.map"
+    map.p.shrink = 0
+    return map
+end
+
+local function tabDot(row)
+    if row.color == nil or view.isNull(row.color) or tostring(row.color) == "" then
+        return nil
+    end
+    local dot = tern.ui.row({ tern.ui.text(" ") })
+    dot.p.role = "kiku.tabdot-" .. tostring(row.color)
+    dot.p.shrink = 0
+    return dot
+end
+
+--- tab 头只在同 tab 有多块时出现：名字、共享工作树、布局缩略图与块数。
+local function tabRow(st, row, selectedPane)
+    local folded = st.collapsed[row.id] == true
+    local chevron = tern.ui.node("icon", { name = "chev-r" })
+    chevron.p.role = folded and "kiku.chev-closed" or "kiku.chev"
+    local children = { chevron }
+    local dot = tabDot(row)
+    if dot then
+        table.insert(children, dot)
+    end
+    local label = textNode(row.label or "", nil, true)
+    label.p.role = "kiku.glabel"
+    table.insert(children, label)
+    if row.note and row.note ~= "" then
+        local note = textNode(row.note, nil, nil, true)
+        note.p.role = "kiku.tabnote"
+        table.insert(children, note)
+    end
+    local map = tabMap(row, selectedPane)
+    if map then
+        table.insert(children, map)
+    end
+    local count = tonumber(row.count) or 0
+    local tally = textNode(count > 0 and tostring(count) or "", nil, nil, true)
+    tally.p.role = "kiku.count"
+    table.insert(children, tally)
+    local node = tern.ui.row(children)
+    node.p.key = row.id
+    node.p.role = "kiku.tab"
+    node.p.actions = { click = "fold" }
+    return node
+end
+
+local function closeNode(row)
+    local label = textNode("×", nil, nil, true)
+    local close = tern.ui.row({ label })
+    close.p.key = row.id .. "~x"
+    close.p.role = "kiku.close"
+    close.p.shrink = 0
+    close.p.actions = { click = "close" }
+    return close
+end
+
+-- 同一 tab 内标题重复时，标题不再提供信息；紧凑行只留状态点与类型/命令。
+local function compactRow(row, selectedPane)
+    local label = textNode(row.value or "", nil, true)
+    label.p.role = view.statusRole(row.status or "idle")
+    local head = tern.ui.row({ label })
+    head.p.key = row.id .. "~h"
+    head.p.role = "kiku.compact-head"
+    head.p.actions = { click = "jump" }
+    local block = tern.ui.col({ head, closeNode(row) })
+    block.p.key = row.id
+    block.p.role = "kiku.compact"
+    block.p.actions = { click = "jump" }
+    if selectedPane == row.pane then
+        block.p.tone = "accent"
+    end
+    return block
+end
+
 -- 每个窗格两行：标题行（图标、标题、状态）与元信息行（工作树、模型）。
 -- 颜色、缩进与悬停都由侧栏样式表按角色给出，节点本身只负责结构。
-local function paneBlock(st, row, selectedPane)
+local function paneBlock(row, selectedPane)
+    if row.compact then
+        return compactRow(row, selectedPane)
+    end
     local status = row.status or "idle"
     local value = row.value or view.LABEL[status] or ""
-    if row.status == "working" then
-        value = PULSE[(st.pulse or 0) % #PULSE + 1] .. " " .. value
-    end
     local title = textNode(row.label or "", nil, true)
     title.p.role = "kiku.heat." .. (row.tier or "normal")
     local statusText = textNode(value, nil, nil, true)
     statusText.p.role = view.statusRole(status)
     -- Tern 只对 row/col 派发 actions；text 上的点击会冒泡成卡片跳转。
     -- 字形始终存在，显隐交给样式表：悬停或选中时整块淡入，避免出现空槽。
-    local closeLabel = textNode("×", nil, nil, true)
-    local close = tern.ui.row({ closeLabel })
-    close.p.key = row.id .. "~x"
-    close.p.role = "kiku.close"
-    close.p.shrink = 0
-    close.p.actions = { click = "close" }
+    local close = closeNode(row)
     local head = tern.ui.row({
         tern.ui.node("icon", { name = row.icon or "terminal" }),
         title, statusText,
@@ -204,7 +332,7 @@ local function paneBlock(st, row, selectedPane)
     head.p.actions = { click = "jump" }
     -- Tern 把点击交给最外层可点节点，关闭行不能嵌在可跳转的标题行里。
     local children = { head, close }
-    local meta = view.worktreeMeta(row.label, row.detail)
+    local meta = row.hideMeta and "" or view.worktreeMeta(row.label, row.detail)
     local model = row.model or ""
     if meta ~= "" or model ~= "" then
         local cells = {}
@@ -263,7 +391,12 @@ local function treeBlocks(st, rows, selectedPane)
     end
     for _, row in ipairs(rows) do
         if row.kind == "agent" then
-            table.insert(parentChildren(), paneBlock(st, row, selectedPane))
+            -- 单窗格 tab 没有 tab 头，必须回到 session 层，不能留在上一个 tab 的 body 里。
+            local target = tonumber(row.depth)
+            if target and depth > target then
+                depth = target
+            end
+            table.insert(parentChildren(), paneBlock(row, selectedPane))
         else
             local level = tonumber(row.level) or 1
             for index = depth, level, -1 do
@@ -273,7 +406,8 @@ local function treeBlocks(st, rows, selectedPane)
                 depth = level - 1
             end
             -- 单 host 时只有 level 2 的组，父级直接是根。
-            local group = { row = groupRow(st, row), children = {} }
+            local header = row.kind == "tab" and tabRow(st, row, selectedPane) or groupRow(st, row)
+            local group = { row = header, children = {} }
             table.insert(parentChildren(), group)
             stack[level] = group
             depth = level
@@ -294,26 +428,93 @@ local function renderModel(model, st)
     return model
 end
 
+--- 合并两份切片：结构片给层级与顺序，状态片按行 id 补 status/tone/tier/risk/value。
+--- 行顺序直接取结构片顺序（写入侧已按布局与状态排好）。
+local function mergeSlices(rowsSlice, stateSlice)
+    if type(rowsSlice) ~= "table" or view.isNull(rowsSlice) then
+        return nil
+    end
+    local seed = {};
+    if type(stateSlice) == "table" and not view.isNull(stateSlice) then
+        seed = stateSlice
+    end
+    local states = seed.states or {}
+    local stale = seed.stale
+    -- 两半的 now() 不同源：分层按写入侧的 updated 作基准，才与写入侧判定一致。
+    local nowRef = tonumber(seed.updated) or 0
+    local rows = {}
+    for _, row in ipairs(rowsSlice.rows or {}) do
+        local copy = {}
+        for key, value in pairs(row) do
+            copy[key] = value
+        end
+        if row.kind == "agent" then
+            local entry = states[row.id] or {}
+            copy.status = entry.s or "idle"
+            copy.risk = entry.r or "unknown"
+            copy.value = entry.v
+            copy.rank = view.rank(copy.status)
+            local at = tonumber(entry.a)
+            local tier
+            if copy.status == "working" or copy.status == "waiting_input" then
+                tier = "normal"
+            elseif at then
+                tier = view.tier(at, nowRef, stale)
+            else
+                tier = "recent"
+            end
+            copy.tier = tier
+            copy.tone = view.rowTone(copy.status, tier)
+        end
+        table.insert(rows, copy)
+    end
+    return {
+        seq = seed.rev or rowsSlice.rev,
+        updated = seed.updated,
+        readMs = seed.readMs or rowsSlice.readMs,
+        visibleRows = seed.visibleRows or rowsSlice.visibleRows,
+        rows = rows,
+        counts = seed.counts or {},
+        focused = seed.focused,
+        sidebar = seed.sidebar,
+    }
+end
+
 local function refresh(st, cx)
-    local model = tern.kv.get(view.KEYS.model)
-    local seq = type(model) == "table" and not view.isNull(model) and model.seq or nil
-    if seq == st.seq then
+    local stateSlice = tern.kv.get(view.KEYS.state)
+    local stateOk = type(stateSlice) == "table" and not view.isNull(stateSlice)
+    local rowsSlice = tern.kv.get(view.KEYS.rows)
+    local rowsOk = type(rowsSlice) == "table" and not view.isNull(rowsSlice)
+    local rowsRev = rowsOk and tonumber(rowsSlice.rev) or nil
+    local stateRev = stateOk and tonumber(stateSlice.rev) or nil
+    local structural = rowsRev ~= st.rowsRev
+    local visChanged = false
+    if stateRev ~= st.stateRev then
+        visChanged = stateOk and stateSlice.vis ~= st.vis
+        st.stateRev = stateRev
+        if stateOk then
+            st.vis = stateSlice.vis
+        end
+    end
+    st.rowsRev = rowsRev
+    if not structural and not visChanged then
         return false
     end
-    st.seq = seq
-    if type(model) ~= "table" or view.isNull(model) then
+    if not rowsOk then
         st.model = nil
         st.sel = nil
-    else
-        renderModel(model, st)
-        local focused = model.focused
-        local sidebarFocused = model.sidebar and cx and model.sidebar == cx.pane
-        if focused and not sidebarFocused then
-            for _, row in ipairs(agentRows(st)) do
-                if row.pane == focused then
-                    st.sel = row.id
-                    break
-                end
+        cx:render()
+        return true
+    end
+    local model = mergeSlices(rowsSlice, stateSlice)
+    renderModel(model, st)
+    local focused = model.focused
+    local sidebarFocused = model.sidebar and cx and model.sidebar == cx.pane
+    if focused and not sidebarFocused then
+        for _, row in ipairs(agentRows(st)) do
+            if row.pane == focused then
+                st.sel = row.id
+                break
             end
         end
     end
@@ -321,30 +522,26 @@ local function refresh(st, cx)
     return true
 end
 
+--- 心跳每拍只读一次 kv 并比对版本号；working 行由样式表脉动，Lua 侧不重绘。
 local function loop(st, cx)
     if not alive(cx.pane) then
         return
     end
     local readMs = DEFAULT_READ_MS
-    if st.model and type(st.model.readMs) == "number" and st.model.readMs >= 100 then
-        readMs = st.model.readMs
-    end
-    refresh(st, cx)
-    -- List items cannot host a spinner node, so working rows pulse a glyph.
-    local busy = false
-    for _, row in ipairs(visibleRows(st)) do
-        if row.kind == "agent" and row.status == "working" then
-            busy = true
-            break
+    if st.model then
+        if type(st.model.readMs) == "number" and st.model.readMs >= 100 then
+            readMs = st.model.readMs
+        else
+            readMs = LOCAL_READ_MS
         end
-    end
-    if busy then
-        st.pulse = ((st.pulse or 0) + 1) % #PULSE
-        cx:render()
     end
     tern.timer(readMs, function()
         loop(st, cx)
     end)
+    local ok, err = pcall(refresh, st, cx)
+    if not ok then
+        tern.log.error("Kiku sidebar refresh failed:", tostring(err))
+    end
 end
 
 local function rowForEvent(st, evId)
@@ -381,7 +578,10 @@ end
 
 local definition = {
     init = function(cx, _args, saved)
-        local st = { model = nil, seq = nil, sel = nil, collapsed = {}, tick = 0, pulse = 0 }
+        local st = {
+            model = nil, seq = nil, sel = nil, collapsed = {}, tick = 0,
+            rowsRev = nil, stateRev = nil, vis = nil,
+        }
         if type(saved) == "table" and not view.isNull(saved) then
             st.sel = saved.sel
             if type(saved.collapsed) == "table" and not view.isNull(saved.collapsed) then
@@ -416,7 +616,7 @@ local definition = {
         local blocks = {}
         if st.mode == "attention" then
             for _, row in ipairs(rows) do
-                if row.kind == "agent" then table.insert(blocks, paneBlock(st, row, selectedPane)) end
+                if row.kind == "agent" then table.insert(blocks, paneBlock(row, selectedPane)) end
             end
         else
             blocks = treeBlocks(st, rows, selectedPane)
@@ -487,7 +687,7 @@ local definition = {
                 target = st.lastToggle
             else
                 for _, item in ipairs(st.model and st.model.rows or {}) do
-                    if item.kind == "group" and st.collapsed[item.id] then
+                    if (item.kind == "group" or item.kind == "tab") and st.collapsed[item.id] then
                         target = item.id
                         break
                     end

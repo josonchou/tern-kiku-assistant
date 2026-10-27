@@ -3,7 +3,9 @@ local tern = require("tern")
 
 local M = {}
 
+--- 结构片（agents.rows）与状态片（agents.state）各自带 rev；旧键只用于一次性清理。
 M.KEYS = {
+    rows = "agents.rows", state = "agents.state",
     model = "agents.model", enabled = "agents.enabled", panes = "agents.panes",
     seen = "agents.seen", done = "agents.done", activity = "agents.activity",
     intent = "agents.intent", handled = "agents.handled", view = "agents.view",
@@ -12,6 +14,7 @@ M.KEYS = {
 --- 配置校验与窗口半部补全共用这一份默认值，避免两处漂移。
 M.AGENT_DEFAULTS = {
     columns = 34, sampleMs = 1000, readMs = 40, visibleRows = 30,
+    fastReadMs = 40, idleReadMs = 250,
     showModel = true,
     toggleKeybinding = "ctrl+b>shift+a", nextKeybinding = "ctrl+b>a",
     previousKeybinding = "",
@@ -129,6 +132,13 @@ function M.attentionRows(rows, _collapsed)
     for _, row in ipairs(rows or {}) do
         if row.kind == "agent" and (row.status == "waiting_input" or row.status == "done") then table.insert(result, row) end
     end
+    -- 关注视图是跨 tab 的全局视图，不能沿用 tab 内的屏位顺序。
+    table.sort(result, function(a, b)
+        local left, right = M.rank(a.status), M.rank(b.status)
+        if left ~= right then return left < right end
+        if (a.at or 0) ~= (b.at or 0) then return (a.at or 0) > (b.at or 0) end
+        return tostring(a.label or "") < tostring(b.label or "")
+    end)
     return result
 end
 function M.location(row)

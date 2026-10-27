@@ -6,12 +6,16 @@ local configModule = require("./lib/config")
 local executableModule = require("./lib/executables")
 local toolsModule = require("./lib/tools")
 local styleModule = require("./lib/style")
+local features = require("./lib/features")
 
 local config, configError = configModule.read()
 local executables = executableModule.new(config.executables)
 if tern.css then
     tern.css("active-block", styleModule.activeBlock)
-    tern.css("agent-sidebar", styleModule.agentSidebar)
+    -- Agent 侧栏已下线；样式只在开关打开时注册，实现仍保留在 lib/style.luau。
+    if features.agentsSidebar then
+        tern.css("agent-sidebar", styleModule.agentSidebar)
+    end
 end
 -- Reload does not replay window_start; start the nonblocking probe at load.
 executables:refresh(nil)
@@ -1381,13 +1385,16 @@ tern.command({
     run = function(cx) startWithGit(cx, { "git", "realpath" }, manage) end,
 })
 toolsModule.register(config, executables, configError)
--- Keep the window entry under its 50 ms load budget: the sidebar controller
--- is parsed and registered from a timer instead of at load.
-tern.timer(0, function()
-    local ok, agents = pcall(require, "./lib/agents")
-    if ok then
-        agents.register(config, configError)
-    else
-        tern.log.error("Kiku agents module failed:", tostring(agents))
-    end
-end)
+-- Agent 侧栏已下线：命令、事件与定时器都不注册，实现保留在 lib/agents.luau。
+if features.agentsSidebar then
+    -- Keep the window entry under its 50 ms load budget: the sidebar controller
+    -- is parsed and registered from a timer instead of at load.
+    tern.timer(0, function()
+        local ok, agents = pcall(require, "./lib/agents")
+        if ok then
+            agents.register(config, configError)
+        else
+            tern.log.error("Kiku agents module failed:", tostring(agents))
+        end
+    end)
+end

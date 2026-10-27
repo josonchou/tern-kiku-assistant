@@ -1,6 +1,34 @@
 return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPane, eq,
-    setDeferredFocus, getRequestedFocus, layoutState, resizes)
+    setDeferredFocus, getRequestedFocus, layoutState, resizes, pendingTimers, flushTimers)
     cx.toast = function() end
+
+    --- 读取两份切片并按行 id 合并，形状与拆分前的 agents.model 一致。
+    local function modelOf(store)
+        local rowsSlice = store["agents.rows"]
+        local slice = store["agents.state"]
+        local states = (slice and slice.states) or {}
+        local out = {}
+        for _, row in ipairs((rowsSlice and rowsSlice.rows) or {}) do
+            local copy = {}
+            for key, value in pairs(row) do copy[key] = value end
+            if row.kind == "agent" then
+                local entry = states[row.id] or {}
+                copy.status = entry.s or "idle"
+                copy.risk = entry.r or "unknown"
+                copy.value = entry.v
+                copy.rank = view.rank(copy.status)
+            end
+            out[#out + 1] = copy
+        end
+        return {
+            seq = slice and slice.rev or nil,
+            rows = out,
+            counts = slice and slice.counts or {},
+            focused = slice and slice.focused,
+            sidebar = slice and slice.sidebar,
+            readMs = slice and slice.readMs or (rowsSlice and rowsSlice.readMs),
+        }
+    end
     agents._test.initialize({ agentsSidebar = { readMs = 100, sampleMs = 1000,
         visibleRows = 30, showModel = true, columns = 34, staleRecentMs = 120000,
         staleIdleMs = 3600000, staleOldMs = 86400000 } })
@@ -56,7 +84,7 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     eq(agents.previousVisit(cx), 2, "history returns to B")
     eq(agents.previousVisit(cx), 3, "history returns to C")
 
-    local model = stored["agents.model"]
+    local model = modelOf(stored)
     local row
     for _, item in ipairs(model.rows) do
         if item.id == "a2" then row = item end
@@ -69,7 +97,7 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
         return { { pane = 2, state = "idle", cwd = "/agent/other" } }
     end
     agents._test.build(cx)
-    for _, item in ipairs(stored["agents.model"].rows) do
+    for _, item in ipairs(modelOf(stored).rows) do
         if item.id == "a2" then eq(item.cwd, "/work", "pane cwd takes precedence over agent cwd") end
     end
     cx.agents.list = originalAgentList
@@ -77,13 +105,13 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     paneMap[2].cwd = "/work/changed"
     agents._test.build(cx)
     local updatedRow
-    for _, item in ipairs(stored["agents.model"].rows) do
+    for _, item in ipairs(modelOf(stored).rows) do
         if item.id == "a2" then updatedRow = item end
     end
     eq(updatedRow.cwd, "/work/changed", "cwd change refreshes row signature")
     paneMap[2].cwd = nil
     agents._test.build(cx)
-    for _, item in ipairs(stored["agents.model"].rows) do
+    for _, item in ipairs(modelOf(stored).rows) do
         if item.id == "a2" then
             eq(view.isNull(item.cwd), true, "missing cwd is JSON null")
         end
@@ -92,7 +120,7 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
         return { { pane = 2, state = "idle", cwd = "/agent/fallback" } }
     end
     agents._test.build(cx)
-    for _, item in ipairs(stored["agents.model"].rows) do
+    for _, item in ipairs(modelOf(stored).rows) do
         if item.id == "a2" then eq(item.cwd, "/agent/fallback", "missing pane cwd falls back to agent cwd") end
     end
     cx.agents.list = originalAgentList
@@ -272,10 +300,19 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     layoutState.ratio = 0.15
     eq(agents._test.alignTab(cx, 1, 0.2), true, "large drift aligns")
     eq(math.abs(layoutState.ratio - 0.2) <= view.WIDTH_TOLERANCE, true, "ratio converges to reference")
-    -- 侧栏移到右侧分支时方向相反，仍收敛到同一整窗比例。
+    -- 一次调用只走一格受限步长：活动标签页在一个回调里重复 resize 会叠加过度。
+    layoutState.ratio, layoutState.split = 0.45, "right"
+    layoutState.left, layoutState.right = 50, 2
+    eq(agents._test.alignTab(cx, 1, 0.2), true, "single call resizes")
+    eq(math.abs(layoutState.ratio - 0.45) <= view.WIDTH_MAX_STEP * 0.00757 + 1e-9,
+        true, "one call moves at most one clamped step")
+    -- 侧栏移到右侧分支时方向相反，多次调用（模拟每拍一步）收敛到同一整窗比例。
     layoutState.ratio, layoutState.split = 0.7, "right"
     layoutState.left, layoutState.right = 2, 50
-        eq(agents._test.alignTab(cx, 1, 0.2), true, "right-side sidebar aligns")
+    eq(agents._test.alignTab(cx, 1, 0.2), true, "right-side sidebar aligns")
+    for _ = 1, 4 do
+        agents._test.alignTab(cx, 1, 0.2)
+    end
     eq(math.abs((1 - layoutState.ratio) - 0.2) <= view.WIDTH_TOLERANCE, true, "right-side shares converge")
     -- 没有侧栏的标签页不动。
     layoutState.left, layoutState.right = 1, 2
@@ -289,7 +326,7 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     layoutState.left, layoutState.right = 50, 2
     local dragState = agents._test.state()
     dragState.widthRef, dragState.widthKnown = 0.2, {}
-    dragState.widthKnown[1] = 0.2
+    dragState.widthKnown[1], dragState.alignedAt = 0.2, {}
     setFocused(1)
     layoutState.ratio = 0.3
     eq(agents._test.adoptUserWidth(cx), true, "user drag becomes the new reference")
@@ -297,15 +334,74 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     eq(math.abs(layoutState.ratio - 0.3) <= view.WIDTH_TOLERANCE, true, "dragged tab is not pulled back")
     layoutState.ratio = 0.301
     eq(agents._test.adoptUserWidth(cx), false, "noise below threshold is ignored")
+    -- 插件自己刚 resize 过这一页时，落定带来的变化不算用户拖动。
+    dragState.alignedAt = { [1] = 1000 }
+    layoutState.ratio = 0.4
+    eq(agents._test.adoptUserWidth(cx), false, "self-induced width changes are not a drag")
+    dragState.alignedAt = {}
 
-    -- 跳转成功后立即重采样：侧栏选中态不必等到下一个 sampleMs。
+    -- 跳转本身不在意图定时器里构建模型：重建交给 60 ms 防抖，避免把 40 ms 的
+    -- 意图轮询顶出 Tern 的 50 ms 回调预算。
     addPane(70)
     agents._test.build(cx)
+    while pendingTimers() > 0 do
+        flushTimers(10)
+    end
     setFocused(1)
     stored["agents.intent"] = { seq = 1000, pane = 70, host = 1, session = 1 }
     agents._test.processIntent(cx)
     eq(getFocused(), 70, "jump reaches the target")
-    eq(stored["agents.model"].focused, 70, "jump refreshes the model without waiting for sampling")
+    eq(pendingTimers() > 0, true, "jump defers the rebuild to the debounced build")
+    while pendingTimers() > 0 do
+        flushTimers(10)
+    end
+    eq(modelOf(stored).focused, 70, "scheduled build follows the new focus")
+
+    -- 预算耗尽时整体放弃这一拍，不写入半份模型。
+    while pendingTimers() > 0 do
+        flushTimers(10)
+    end
+    local budgetState = agents._test.state()
+    local stateSeq = modelOf(stored).seq
+    local structBefore = budgetState.structHash
+    local payloadBefore = budgetState.payloadHash
+    eq(agents._test.build(cx, -1), nil, "exhausted budget abandons the build")
+    eq(modelOf(stored).seq, stateSeq, "abandoned build writes no state slice")
+    eq(budgetState.structHash, structBefore, "abandoned build keeps the structure digest")
+    eq(budgetState.payloadHash, payloadBefore, "abandoned build keeps the state digest")
+    agents._test.build(cx)
+
+    -- 宽度对齐一拍只动一个标签页：resize 会让 Tern 重排窗口，成批执行会超预算。
+    addPane(71, "plugin", "kiku.agents")
+    addPane(72, "plugin", "kiku.agents")
+    layoutState.tabs = { { id = 1, session = 1 }, { id = 2, session = 1 }, { id = 3, session = 1 } }
+    layoutState.roots = {
+        [1] = { split = "right", ratio = 0.3, [1] = { pane = 71 }, [2] = { pane = 1 } },
+        [2] = { split = "right", ratio = 0.4, [1] = { pane = 72 }, [2] = { pane = 2 } },
+        [3] = { split = "right", ratio = 0.5, [1] = { pane = 50 }, [2] = { pane = 3 } },
+    }
+    layoutState.focus = { [1] = 1, [2] = 2, [3] = 3 }
+    setFocused(1)
+    local alignState = agents._test.state()
+    alignState.widthRef, alignState.widthKnown = 0.3, { [1] = 0.3, [2] = 0.4, [3] = 0.5 }
+    for index = #resizes, 1, -1 do resizes[index] = nil end
+    agents._test.alignStep(cx)
+    eq(#resizes > 0, true, "misaligned tabs are corrected")
+    eq(#resizes <= 8, true, "one alignment step stays within a few resizes")
+    eq(math.abs(layoutState.roots[1].ratio - 0.3) <= view.WIDTH_TOLERANCE,
+        true, "the dragged-looking tab keeps its ratio")
+    layoutState.roots, layoutState.focus, layoutState.tabs = nil, nil, nil
+
+    -- 采样链停摆后，事件钩子会重新注册定时器；活着时不重复注册。
+    local staleState = agents._test.state()
+    staleState.lastTickAt = nil
+    local beforeRegistrations = pendingTimers()
+    agents._test.ensureTimers()
+    eq(pendingTimers() > beforeRegistrations, true, "stalled timers are re-registered")
+    local alive = pendingTimers()
+    staleState.lastTickAt = 1000
+    agents._test.ensureTimers()
+    eq(pendingTimers(), alive, "live timers are not duplicated")
 
     -- 标签页切换不会发 focus 事件：焦点轮询必须发现变化并安排采样。
     setFocused(70)
@@ -314,4 +410,181 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     setFocused(1)
     agents._test.watchFocus(cx)
     eq(agents._test.state().lastSeenFocus, 1, "changed focus is observed")
+    -- 标签页成为第三层：多块 tab 带头部、布局与共享元信息；单块 tab 保持平铺。
+    local function tabPane(id, tab, title, program, cwd)
+        addPane(id)
+        local pane = paneMap[id]
+        pane.tab, pane.title, pane.program, pane.cwd = tab, title, program, cwd
+    end
+    tabPane(80, 2, "custom-framer", "zsh", "/work/repo-x")
+    tabPane(81, 2, "custom-framer", "node", "/work/repo-x")
+    tabPane(90, 3, "solo", "zsh", "/work/solo")
+    tabPane(91, 4, "mixed", "zsh", "/work/a")
+    tabPane(92, 4, "mixed", "node", "/work/b")
+    tabPane(93, 5, "build", "node", "/work/build")
+    tabPane(94, 5, "build", nil, "/work/build")
+    paneMap[93].running = { line = "make build", ms = 5 }
+    paneMap[3].tab = 1
+    cx.session.tabs = function()
+        return {
+            { id = 1, session = 1, name = "main", position = 1 },
+            { id = 2, session = 1, name = "custom-framer", position = 2, color = "teal" },
+            { id = 3, session = 1, name = "solo", position = 3 },
+            { id = 4, session = 1, name = "mixed", position = 4 },
+            { id = 5, session = 1, name = "build", position = 5 },
+        }
+    end
+    layoutState.roots = {
+        [2] = { split = "right", ratio = 0.4, [1] = { pane = 81 }, [2] = { pane = 80 } },
+        [4] = { split = "down", ratio = 0.5, [1] = { pane = 91 }, [2] = { pane = 92 } },
+        [5] = { split = "right", ratio = 0.5, [1] = { pane = 93 }, [2] = { pane = 94 } },
+    }
+    layoutState.focus = { [2] = 80, [5] = 94 }
+    agents._test.build(cx)
+    local tabRows = modelOf(stored).rows
+    local function findRow(id)
+        for _, item in ipairs(tabRows) do
+            if item.id == id then return item end
+        end
+    end
+    local function rowIndex(id)
+        for index, item in ipairs(tabRows) do
+            if item.id == id then return index end
+        end
+    end
+    local tab = findRow("t2")
+    eq(tab.kind, "tab", "multi-pane tab creates a tab row")
+    eq(tab.level, 3, "tab row sits below the session")
+    eq(tab.label, "custom-framer", "tab row uses the user's tab name")
+    eq(tab.count, 2, "tab row counts its panes")
+    eq(tab.note, "repo-x", "tab row hoists the shared worktree")
+    eq(tab.color, "teal", "tab row keeps the native tab color")
+    eq(tab.focus, 80, "tab row exposes the focused pane")
+    eq(tonumber(tab.map.children[1].pane), 81, "tab row keeps the layout map")
+    eq(findRow("a80").compact, true, "duplicate title becomes a compact row")
+    eq(findRow("a80").hideMeta, true, "shared meta is hidden on compact rows")
+    eq(findRow("a80").value, "终端 · zsh", "terminal caption uses the program")
+    eq(findRow("a81").value, "终端 · node", "sibling terminal keeps its own program")
+    eq((rowIndex("a81") or 0) < (rowIndex("a80") or 0), true,
+        "panes follow the layout's spatial order")
+    eq(findRow("a80").path[#findRow("a80").path], "t2", "tab panes carry the tab path")
+    eq(findRow("a80").depth, 3, "tab panes nest under the tab header")
+    eq(findRow("a90").path[2], nil, "single-pane tab stays flat")
+    eq(findRow("a90").depth, 2, "single-pane tab nests at the session level")
+    eq(findRow("t3"), nil, "single-pane tab adds no header")
+    eq(findRow("a91").compact, false, "mixed worktrees keep their full rows")
+    eq(findRow("a91").hideMeta, false, "mixed worktrees keep per-row meta")
+    eq(findRow("a93").value, "终端 · make build", "running command identifies the pane")
+    eq(findRow("t5").note, nil, "tab note disappears when it only repeats the label")
+    eq((rowIndex("t5") or 0) < (rowIndex("t2") or 0), true,
+        "tab units sort by their best attention rank")
+    eq((rowIndex("t2") or 0) < (rowIndex("a90") or 0), true,
+        "equal-rank tabs keep native tab order")
+    eq((rowIndex("a90") or 0) < (rowIndex("t4") or 0), true,
+        "single-pane tabs keep their native position")
+    eq((rowIndex("t2") or 0) < (rowIndex("a80") or 0), true,
+        "tab header precedes its panes")
+    -- P1：结构片与状态片各自带 rev；状态变化只推进状态片。
+    layoutState.tabs = { { id = 1, session = 1 } }
+    cx.session.tabs = function() return layoutState.tabs end
+    addPane(200)
+    addPane(201)
+    agents._test.build(cx)
+    local rowsSlice = stored["agents.rows"]
+    local stateSlice = stored["agents.state"]
+    local rowsRev, stateRev = rowsSlice.rev, stateSlice.rev
+    eq(type(rowsRev), "number", "structure slice carries a revision")
+    eq(type(stateSlice.states["a200"]), "table", "state slice holds per-row state")
+    local stripped = true
+    for _, row in ipairs(rowsSlice.rows) do
+        if row.status ~= nil or row.value ~= nil or row.tier ~= nil
+            or row.risk ~= nil or row.tone ~= nil then
+            stripped = false
+        end
+    end
+    eq(stripped, true, "structure rows carry no volatile fields")
+    eq(stored["agents.model"], nil, "legacy model key removed")
+    eq(stored["agents.seen"], nil, "legacy seen key removed")
+    -- 布局内的窗格（pane 1）状态变化不改变屏位顺序，因此结构片应保持原 rev。
+    paneMap[1].running = true
+    agents._test.build(cx)
+    eq(stored["agents.rows"].rev, rowsRev, "status change keeps the structure revision")
+    eq(stored["agents.state"].rev > stateRev, true, "status change advances the state revision")
+    eq(stored["agents.state"].states["a1"].s, "working", "state slice reflects the new status")
+    paneMap[1].title = "renamed"
+    agents._test.build(cx)
+    eq(stored["agents.rows"].rev > rowsRev, true, "title change rewrites the structure slice")
+    -- 只换焦点也要推进可见摘要，否则侧栏选中态不会跟随。
+    local visBefore = stored["agents.state"].vis
+    setFocused(2)
+    agents._test.build(cx)
+    eq(stored["agents.state"].vis > visBefore, true, "focus change advances the visible revision")
+    setFocused(1)
+    agents._test.build(cx)
+    local splitRows, splitStates = agents._test.splitRows({
+        { kind = "agent", id = "x", label = "same", status = "idle", tone = "muted" },
+        { kind = "group", id = "g", label = "G" },
+    })
+    local rowsOther = agents._test.splitRows({
+        { kind = "agent", id = "x", label = "same", status = "working", tone = "live" },
+        { kind = "group", id = "g", label = "G" },
+    })
+    eq(splitStates["x"].s, "idle", "split keeps the pane status in the state slice")
+    eq(agents._test.structHash(splitRows[1]) == agents._test.structHash(rowsOther[1]), true,
+        "structure digest ignores status fields")
+    eq(agents._test.structHash(splitRows[1]) ~= agents._test.structHash({
+        kind = "agent", id = "x", label = "other",
+    }), true, "structure digest follows labels")
+
+    -- P2：意图链按侧栏是否持有焦点换挡，focus 事件立即处理待处理意图。
+    local p2State = agents._test.state()
+    p2State.registry[tostring(getFocused())] = { tab = 1 }
+    eq(agents._test.intentInterval(cx), 40, "focused sidebar uses the fast poll")
+    p2State.registry = {}
+    eq(agents._test.intentInterval(cx), 250, "unfocused sidebar uses the fallback poll")
+    setFocused(1)
+    stored["agents.intent"] = {
+        seq = (agents._test.state().lastIntent or 0) + 1,
+        pane = 200, host = 1, session = 1,
+    }
+    agents._test.onFocus(cx)
+    eq(getFocused(), 200, "focus event processes the pending intent immediately")
+
+    -- P3：布局快照按标签页缓存；标脏或对账才重取。
+    local layoutCalls = 0
+    local realLayout = cx.session.layout
+    cx.session.layout = function(self, tab) layoutCalls += 1; return realLayout(self, tab) end
+    agents._test.build(cx)
+    layoutCalls = 0
+    agents._test.build(cx)
+    eq(layoutCalls, 0, "layouts are reused while the tab set is unchanged")
+    agents._test.state().metaDirty = true
+    agents._test.build(cx)
+    eq(layoutCalls > 0, true, "dirty metadata refreshes layouts")
+    cx.session.layout = realLayout
+
+    -- P2：逐窗格缓存：没有变化的窗格复用上一拍条目。
+    agents._test.build(cx)
+    local cached = agents._test.state().entryCache["200"]
+    eq(type(cached), "table", "pane entries are cached")
+    agents._test.build(cx)
+    eq(agents._test.state().entryCache["200"].entry, cached.entry,
+        "unchanged pane reuses the cached entry")
+
+    -- P5：停用侧栏分拍关闭，剩余窗格留到下一拍。
+    local closingState = agents._test.state()
+    closingState.registry = {
+        ["1"] = { tab = 1 }, ["2"] = { tab = 1 }, ["3"] = { tab = 1 },
+        ["4"] = { tab = 1 }, ["5"] = { tab = 1 },
+    }
+    local function countKeys(map)
+        local total = 0
+        for _ in pairs(map) do total += 1 end
+        return total
+    end
+    agents._test.closeSidebars(cx)
+    eq(countKeys(closingState.registry), 2, "close queue drains the first batch")
+    agents._test.drainCloseQueue(cx)
+    eq(countKeys(closingState.registry), 0, "close queue finishes on the next pass")
+    layoutState.roots, layoutState.focus = nil, nil
 end

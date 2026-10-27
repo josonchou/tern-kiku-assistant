@@ -1,0 +1,1086 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同一 tab 多块 · 侧栏形态对比</title>
+<style>
+:root {
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0d;
+    --panel: #17171b;
+    --frame: #26262c;
+    --t1: #ececf0;
+    --t2: #c6c6ce;
+    --t3: #8d8d98;
+    --t4: #66666f;
+    --l1: rgba(255, 255, 255, .055);
+    --l2: rgba(255, 255, 255, .09);
+    --l3: rgba(255, 255, 255, .14);
+    --accent: #b18cff;
+    --accent-soft: rgba(177, 140, 255, .13);
+    --ok: #5ec98f;
+    --warn: #e2b23f;
+    --live: #c38bff;
+    --teal: #4fb7a8;
+    --glow: rgba(177, 140, 255, .07);
+}
+:root[data-theme="light"] {
+    color-scheme: light;
+    --page: #f1f1ef;
+    --panel: #fbfbfa;
+    --frame: #e3e3de;
+    --t1: #232326;
+    --t2: #4b4b52;
+    --t3: #77777f;
+    --t4: #9a9aa1;
+    --l1: rgba(0, 0, 0, .04);
+    --l2: rgba(0, 0, 0, .075);
+    --l3: rgba(0, 0, 0, .12);
+    --accent: #7b5bd6;
+    --accent-soft: rgba(123, 91, 214, .11);
+    --ok: #2f9e63;
+    --warn: #b07b16;
+    --live: #7b5bd6;
+    --teal: #2f8f84;
+    --glow: rgba(123, 91, 214, .05);
+}
+* {
+    box-sizing: border-box;
+}
+html,
+body {
+    margin: 0;
+}
+body {
+    min-height: 100vh;
+    background: var(--page);
+    color: var(--t1);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+}
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: 420px;
+    background: radial-gradient(70% 100% at 50% 0%, var(--glow), transparent 70%);
+    pointer-events: none;
+}
+::selection {
+    background: var(--accent-soft);
+}
+.page-head {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 44px 32px 22px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 28px;
+}
+.eyebrow {
+    margin: 0 0 10px;
+    font: 500 10px/1 var(--mono);
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--t4);
+}
+h1 {
+    margin: 0 0 8px;
+    font-size: clamp(22px, 2.4vw, 30px);
+    font-weight: 600;
+    letter-spacing: -.025em;
+}
+.lede {
+    margin: 0;
+    max-width: 620px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--t3);
+}
+.theme-switch {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--l1);
+}
+.theme-switch button {
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--t3);
+    font: 500 11px/1 var(--sans);
+    padding: 6px 11px;
+    cursor: pointer;
+}
+.theme-switch button.on {
+    background: var(--panel);
+    color: var(--t1);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .18);
+}
+.gallery {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 10px 32px 40px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    align-items: flex-start;
+}
+.demo {
+    width: 352px;
+    flex: none;
+}
+.demo-meta {
+    min-height: 88px;
+    padding: 0 2px;
+}
+.demo-meta h2 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+}
+.badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 5px;
+    background: var(--l1);
+    color: var(--t3);
+    font: 500 10px/1 var(--mono);
+}
+.demo[data-variant="A"] .badge {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+.demo-meta p {
+    margin: 7px 0 0;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--t3);
+}
+.sidebar {
+    width: 340px;
+    min-height: 472px;
+    padding: 10px 8px 12px;
+    background: var(--panel);
+    border: 1px solid var(--frame);
+    border-radius: 12px;
+    font-family: var(--sans);
+    overflow: hidden;
+    box-shadow: 0 16px 40px -32px rgba(0, 0, 0, .5);
+}
+.group-head.session-head {
+    margin-top: 0;
+}
+.session + .session {
+    margin-top: 8px;
+}
+.group-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    min-height: 24px;
+    margin-top: 6px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--t2);
+    font: 600 11px/1.2 var(--sans);
+    letter-spacing: .02em;
+    text-align: left;
+    cursor: pointer;
+}
+.group-head:hover {
+    background: var(--l1);
+    color: var(--t1);
+}
+.chev {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    color: var(--t4);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transform: rotate(90deg);
+    transition: transform .18s var(--ease);
+}
+.group-head[aria-expanded="false"] .chev,
+.card-head[aria-expanded="false"] .chev {
+    transform: none;
+}
+.group-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.group-note {
+    flex: none;
+    max-width: 46%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 9.5px/1.2 var(--mono);
+    letter-spacing: 0;
+    color: var(--t4);
+}
+.count {
+    flex: none;
+    color: var(--t4);
+    font: 500 10.5px/1 var(--sans);
+    font-variant-numeric: tabular-nums;
+}
+.session-body {
+    width: calc(100% - 10px);
+    margin: 1px 0 0 10px;
+    padding: 1px 0 1px 8px;
+    box-shadow: inset 1px 0 0 var(--l2);
+}
+.tab-head {
+    min-height: 22px;
+    margin-top: 0;
+    color: var(--t2);
+}
+.tab-body {
+    width: calc(100% - 10px);
+    margin: 1px 0 0 10px;
+    padding: 1px 0 1px 8px;
+    box-shadow: inset 1px 0 0 var(--l2);
+}
+.tab-group + .tab-group {
+    margin-top: 2px;
+}
+.pane-row {
+    position: relative;
+    width: 100%;
+    padding: 2px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color .12s var(--ease), box-shadow .12s var(--ease);
+}
+.pane-row:hover {
+    background: var(--l1);
+}
+.pane-row.sel {
+    background: var(--accent-soft);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.pane-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 17px;
+    padding-right: 20px;
+}
+.icon {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--t4);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.pane-row.sel .icon {
+    color: var(--accent);
+}
+.title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--t1);
+    font: 500 12.5px/1.3 var(--sans);
+    letter-spacing: -.003em;
+}
+.meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 15px;
+    padding: 0 20px 0 19px;
+}
+.meta {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 10.5px/1.3 var(--mono);
+    color: var(--t3);
+}
+.model {
+    flex: none;
+    font: 400 10.5px/1.3 var(--mono);
+    color: var(--t4);
+}
+.caption {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font: 500 10.5px/1.3 var(--sans);
+    color: var(--t3);
+    white-space: nowrap;
+}
+.caption::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .8;
+}
+.caption.working {
+    color: var(--live);
+}
+.caption.working::before {
+    animation: breathe 1.4s ease-in-out infinite;
+}
+.caption.done {
+    color: var(--ok);
+}
+.caption.waiting {
+    color: var(--warn);
+}
+.caption.exited {
+    color: var(--t4);
+}
+.pane-row.compact {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 24px;
+    padding: 2px 22px 2px 6px;
+}
+.dot {
+    width: 5px;
+    height: 5px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--t3);
+    opacity: .85;
+}
+.dot.working {
+    background: var(--live);
+    animation: breathe 1.4s ease-in-out infinite;
+}
+.dot.done {
+    background: var(--ok);
+}
+.dot.waiting {
+    background: var(--warn);
+}
+.dot.exited {
+    background: var(--t4);
+}
+.compact-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 500 11.5px/1.3 var(--sans);
+    color: var(--t2);
+    letter-spacing: -.003em;
+}
+.pane-row.compact.sel .compact-label {
+    color: var(--t1);
+}
+.close {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--t2);
+    opacity: 0;
+    pointer-events: none;
+    cursor: pointer;
+    transition: opacity .12s var(--ease), background-color .12s var(--ease), color .12s var(--ease);
+}
+.pane-row.compact .close {
+    top: 3px;
+}
+.close::before,
+.close::after {
+    content: "";
+    position: absolute;
+    left: 3.5px;
+    top: 7px;
+    width: 9px;
+    height: 1.5px;
+    border-radius: 1px;
+    background: currentColor;
+}
+.close::before {
+    transform: rotate(45deg);
+}
+.close::after {
+    transform: rotate(-45deg);
+}
+.pane-row:hover .close,
+.pane-row.sel .close {
+    opacity: 1;
+    pointer-events: auto;
+}
+.close:hover {
+    background: var(--l2);
+    color: var(--t1);
+}
+.tab-card {
+    margin: 5px 0;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--l1);
+}
+.tab-card + .tab-card {
+    margin-top: 6px;
+}
+.card-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 22px;
+    padding: 1px 4px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--t2);
+    text-align: left;
+    cursor: pointer;
+}
+.card-head:hover {
+    background: var(--l2);
+}
+.card-head .chev {
+    width: 11px;
+    height: 11px;
+}
+.card-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 600 11.5px/1.3 var(--sans);
+    color: var(--t2);
+}
+.card-sub {
+    padding: 0 6px 4px 23px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 9.5px/1.3 var(--mono);
+    color: var(--t4);
+}
+.card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+.tab-card .pane-row {
+    padding-left: 5px;
+    padding-right: 5px;
+}
+.tab-card .pane-row:hover {
+    background: var(--l2);
+}
+.tab-card .pane-row.sel:hover {
+    background: var(--accent-soft);
+}
+.tab-card .pane-row .title {
+    font-size: 12px;
+}
+.tab-slim {
+    margin-top: 9px;
+}
+.tab-slim:first-child {
+    margin-top: 0;
+}
+.slim-label {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    padding: 0 6px 1px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font: 400 9.5px/1.5 var(--mono);
+    color: var(--t4);
+    letter-spacing: .02em;
+}
+.slim-sep {
+    opacity: .6;
+}
+.slim-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: calc(100% - 8px);
+    margin-left: 8px;
+    padding-left: 7px;
+    box-shadow: inset 1px 0 0 var(--l2);
+}
+.summary .summary-detail {
+    flex: none;
+    max-width: 46%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 9.5px/1.3 var(--mono);
+    color: var(--t3);
+}
+.summary[aria-expanded="true"] .summary-detail {
+    display: none;
+}
+.split-map {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    margin-left: auto;
+    color: var(--t3);
+}
+.split-map rect {
+    fill: currentColor;
+    fill-opacity: .3;
+}
+.split-map rect.focus {
+    fill: var(--accent);
+    fill-opacity: .9;
+}
+.tab-dot {
+    width: 5px;
+    height: 5px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--t4);
+}
+.tab-dot.accent {
+    background: var(--accent);
+}
+.tab-dot.teal {
+    background: var(--teal);
+}
+.pane-row:focus-visible,
+.group-head:focus-visible,
+.card-head:focus-visible,
+.theme-switch button:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+}
+[hidden] {
+    display: none !important;
+}
+.page-foot {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 0 32px 50px;
+    color: var(--t4);
+    font-size: 11.5px;
+    line-height: 1.6;
+}
+.page-foot code {
+    font-family: var(--mono);
+    color: var(--t3);
+    background: var(--l1);
+    padding: 1px 4px;
+    border-radius: 3px;
+}
+.toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%);
+    padding: 8px 13px;
+    border: 1px solid var(--frame);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--t2);
+    font: 500 11.5px/1.4 var(--sans);
+    box-shadow: 0 12px 30px -12px rgba(0, 0, 0, .5);
+    z-index: 10;
+}
+@keyframes breathe {
+    50% {
+        opacity: .3;
+    }
+}
+@media (max-width: 720px) {
+    .page-head {
+        padding: 28px 18px 16px;
+        align-items: flex-start;
+        flex-direction: column;
+    }
+    .gallery {
+        padding: 8px 18px 30px;
+    }
+    .demo {
+        width: 100%;
+    }
+    .sidebar {
+        width: 100%;
+    }
+    .page-foot {
+        padding: 0 18px 40px;
+    }
+}
+</style>
+</head>
+<body>
+<header class="page-head">
+    <div>
+        <p class="eyebrow">Agent 侧栏 / 形态实验</p>
+        <h1>同一 tab 的多个 block</h1>
+        <p class="lede">同一份侧栏状态，六种分组语法。宽度按 340px（约 34 列）；点击行选中，组头折叠，悬停出现关闭。</p>
+    </div>
+    <div class="theme-switch" role="group" aria-label="外观">
+        <button type="button" data-theme-btn="dark" class="on">深色</button>
+        <button type="button" data-theme-btn="light">浅色</button>
+    </div>
+</header>
+<main class="gallery" id="gallery"></main>
+<footer class="page-foot">
+    <p>示意数据取自当前侧栏。<code>omp</code> tab 内工作树不一致，因此没有上提元信息；<code>custom-framer</code> 三块完全一致，才收成单行。</p>
+</footer>
+<div class="toast" id="toast" hidden></div>
+<script>
+const state = { selected: 'p2' };
+
+const SESSIONS = [
+    {
+        name: 'OMP 工作流插件开发',
+        tabs: [
+            {
+                id: 't1',
+                name: 'omp',
+                color: 'accent',
+                layout: [[0, 0, 1, 1], [1, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1]],
+                panes: [
+                    { id: 'p1', title: '.omp', icon: 'file', type: 'file', meta: 'main', status: 'idle', caption: '文件' },
+                    { id: 'p2', title: 'omp', icon: 'omp', type: 'agent', meta: 'tern-kiku-plugin · main', model: 'DeepSeek V4.1 Flash', status: 'idle', caption: '空闲' },
+                    { id: 'p3', title: 'TODO.md', icon: 'file', type: 'file', meta: 'tern-kiku-plugin · main', status: 'idle', caption: '文件' },
+                    { id: 'p4', title: 'tern-kiku-plugin', icon: 'git', type: 'git', meta: 'tern-kiku-plugin · main', status: 'idle', caption: 'Git' }
+                ]
+            },
+            {
+                id: 't2',
+                name: 'oh-my-pi-config',
+                panes: [
+                    { id: 'p5', title: 'oh-my-pi-config: ready', icon: 'omp', type: 'agent', meta: '.omp · main', model: 'DeepSeek V4.1 Flash', status: 'idle', caption: '空闲' }
+                ]
+            }
+        ]
+    },
+    {
+        name: '斗鱼ERP',
+        tabs: [
+            {
+                id: 't3',
+                name: 'custom-framer',
+                color: 'teal',
+                layout: [[0, 0, 1, 2], [1, 0, 1, 1], [1, 1, 1, 1]],
+                panes: [
+                    { id: 'p6', title: 'custom-framer', icon: 'terminal', type: 'terminal', meta: 'custom-framer · hotfix/FYDZBX', status: 'idle', caption: '终端 · zsh' },
+                    { id: 'p7', title: 'custom-framer', icon: 'terminal', type: 'terminal', meta: 'custom-framer · hotfix/FYDZBX', status: 'working', caption: '终端 · pnpm dev' },
+                    { id: 'p8', title: 'custom-framer', icon: 'plugin', type: 'plugin', meta: 'custom-framer · hotfix/FYDZBX', status: 'idle', caption: '插件' }
+                ]
+            },
+            {
+                id: 't4',
+                name: 'plutus-share',
+                panes: [
+                    { id: 'p9', title: 'plutus-share: done', icon: 'omp', type: 'agent', meta: 'new_bank_channel · feature/new…', model: 'GPT-6 Astra', status: 'done', caption: '完成' }
+                ]
+            }
+        ]
+    }
+];
+
+const PANES = {};
+SESSIONS.forEach((session) => {
+    session.tabs.forEach((tab) => {
+        tab.panes.forEach((pane) => {
+            PANES[pane.id] = pane;
+        });
+    });
+});
+
+const RANK = { waiting: 0, working: 1, done: 2, idle: 3, exited: 4 };
+
+const ICONS = {
+    file: '<path d="M4.5 1.8h4.2l2.8 2.8v9.6H4.5z"/><path d="M8.7 1.8v2.8h2.8"/>',
+    git: '<circle cx="4.2" cy="3.8" r="1.5"/><circle cx="4.2" cy="11.6" r="1.5"/><circle cx="11.7" cy="4.8" r="1.5"/><path d="M4.2 5.4v4.7"/><path d="M11.7 6.3c0 2.4-3.7 2.3-5.6 3.4"/>',
+    terminal: '<rect x="1.7" y="2.7" width="12.6" height="10.6" rx="2"/><path d="M4.6 6.1 6.7 8 4.6 9.9"/><path d="M8.2 10h3"/>',
+    plugin: '<rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2"/><path d="M2.2 6.1h11.6"/><path d="M6.1 6.1v7.7"/>',
+    omp: '<path d="M2.8 4.6h4.4"/><path d="M5 4.6v7.2"/><path d="M8.8 4.6h4.4"/><path d="M11 4.6v7.2"/>'
+};
+
+const CHEV = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
+
+const esc = (value) => String(value).replace(/[&<>"]/g, (character) => {
+    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+    return map[character];
+});
+
+function icon(name) {
+    return '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">' + (ICONS[name] || ICONS.plugin) + '</svg>';
+}
+
+function rowCaption(pane, legacy) {
+    if (!legacy) return pane.caption;
+    if (pane.type === 'agent') return pane.caption;
+    if (pane.status === 'working') return '运行中';
+    if (pane.status === 'exited') return '已退出';
+    if (pane.type === 'terminal') return '就绪';
+    return '面板';
+}
+
+function paneRow(pane, options) {
+    const settings = options || {};
+    const selected = state.selected === pane.id ? ' sel' : '';
+    const compact = settings.compact === true;
+    if (compact) {
+        return '<div class="pane-row compact' + selected + '" role="button" tabindex="0" data-pane="' + pane.id + '" title="' + esc(pane.title) + '">'
+            + '<span class="dot ' + pane.status + '"></span>'
+            + '<span class="compact-label">' + esc(pane.caption) + '</span>'
+            + '<button class="close" type="button" aria-label="关闭 ' + esc(pane.title) + '"></button>'
+            + '</div>';
+    }
+    const showMeta = settings.meta !== false;
+    const meta = showMeta
+        ? '<div class="meta-row"><span class="meta">' + esc(pane.meta) + '</span>'
+            + (pane.model ? '<span class="model">' + esc(pane.model) + '</span>' : '')
+            + '</div>'
+        : '';
+    return '<div class="pane-row' + selected + '" role="button" tabindex="0" data-pane="' + pane.id + '">'
+        + '<div class="pane-head">'
+        + icon(pane.icon)
+        + '<span class="title">' + esc(pane.title) + '</span>'
+        + '<span class="caption ' + pane.status + '">' + esc(rowCaption(pane, settings.legacy === true)) + '</span>'
+        + '</div>'
+        + meta
+        + '<button class="close" type="button" aria-label="关闭 ' + esc(pane.title) + '"></button>'
+        + '</div>';
+}
+
+function sessionHead(session) {
+    const total = session.tabs.reduce((sum, tab) => sum + tab.panes.length, 0);
+    return '<button class="group-head session-head" type="button" aria-expanded="true">'
+        + CHEV
+        + '<span class="group-label">' + esc(session.name) + '</span>'
+        + '<span class="count">' + total + '</span>'
+        + '</button>';
+}
+
+function uniformMeta(tab) {
+    if (tab.panes.length < 2) return null;
+    const first = tab.panes[0].meta;
+    const same = tab.panes.every((pane) => pane.meta === first);
+    return same ? first : null;
+}
+
+function shortMeta(tab, meta) {
+    const prefix = tab.name + ' · ';
+    if (meta.indexOf(prefix) === 0) return meta.slice(prefix.length);
+    return meta;
+}
+
+function tabDot(tab) {
+    if (!tab.color) return '';
+    return '<span class="tab-dot ' + tab.color + '"></span>';
+}
+
+function tabHead(tab, hoisted) {
+    const note = hoisted ? '<span class="group-note">' + esc(hoisted) + '</span>' : '';
+    return '<button class="group-head tab-head" type="button" aria-expanded="true">'
+        + CHEV + tabDot(tab)
+        + '<span class="group-label">' + esc(tab.name) + '</span>'
+        + note
+        + '<span class="count">' + tab.panes.length + '</span>'
+        + '</button>';
+}
+
+function tabRows(tab, hoisted) {
+    let html = '';
+    tab.panes.forEach((pane) => {
+        const compact = hoisted !== '' && pane.title === tab.name;
+        html += paneRow(pane, { compact: compact, meta: hoisted === '' });
+    });
+    return html;
+}
+
+function renderBase() {
+    return SESSIONS.map((session) => {
+        const panes = [];
+        session.tabs.forEach((tab) => {
+            tab.panes.forEach((pane) => panes.push(pane));
+        });
+        panes.sort((a, b) => {
+            const difference = (RANK[a.status] || 9) - (RANK[b.status] || 9);
+            if (difference !== 0) return difference;
+            return a.title.localeCompare(b.title);
+        });
+        let html = '<section class="session">' + sessionHead(session) + '<div class="session-body">';
+        panes.forEach((pane) => {
+            html += paneRow(pane, { legacy: true });
+        });
+        return html + '</div></section>';
+    }).join('');
+}
+
+function renderA() {
+    return SESSIONS.map((session) => {
+        let html = '<section class="session">' + sessionHead(session) + '<div class="session-body">';
+        session.tabs.forEach((tab) => {
+            if (tab.panes.length === 1) {
+                html += paneRow(tab.panes[0]);
+                return;
+            }
+            const meta = uniformMeta(tab);
+            const hoisted = meta ? shortMeta(tab, meta) : '';
+            html += '<section class="tab-group">' + tabHead(tab, hoisted);
+            html += '<div class="tab-body">' + tabRows(tab, hoisted) + '</div></section>';
+        });
+        return html + '</div></section>';
+    }).join('');
+}
+
+function renderB() {
+    return SESSIONS.map((session) => {
+        let html = '<section class="session">' + sessionHead(session) + '<div class="session-body">';
+        session.tabs.forEach((tab) => {
+            if (tab.panes.length === 1) {
+                html += paneRow(tab.panes[0]);
+                return;
+            }
+            const meta = uniformMeta(tab);
+            const hoisted = meta ? shortMeta(tab, meta) : '';
+            html += '<section class="tab-card">';
+            html += '<button class="card-head" type="button" aria-expanded="true">'
+                + CHEV + tabDot(tab)
+                + '<span class="card-title">' + esc(tab.name) + '</span>'
+                + '<span class="count">' + tab.panes.length + '</span>'
+                + '</button>';
+            html += '<div class="card-fold">';
+            if (hoisted) html += '<div class="card-sub">' + esc(hoisted) + '</div>';
+            html += '<div class="card-body">' + tabRows(tab, hoisted) + '</div>';
+            html += '</div></section>';
+        });
+        return html + '</div></section>';
+    }).join('');
+}
+
+function renderC() {
+    return SESSIONS.map((session) => {
+        let html = '<section class="session">' + sessionHead(session) + '<div class="session-body">';
+        session.tabs.forEach((tab) => {
+            if (tab.panes.length === 1) {
+                html += paneRow(tab.panes[0]);
+                return;
+            }
+            const meta = uniformMeta(tab);
+            const hoisted = meta ? shortMeta(tab, meta) : '';
+            const label = hoisted
+                ? esc(tab.name) + ' <span class="slim-sep">·</span> ' + esc(hoisted)
+                : esc(tab.name);
+            html += '<section class="tab-slim">';
+            html += '<div class="slim-label">' + tabDot(tab) + label + '</div>';
+            html += '<div class="slim-body">' + tabRows(tab, hoisted) + '</div>';
+            html += '</section>';
+        });
+        return html + '</div></section>';
+    }).join('');
+}
+
+function mostImportant(panes) {
+    return panes.slice().sort((a, b) => {
+        const difference = (RANK[a.status] || 9) - (RANK[b.status] || 9);
+        if (difference !== 0) return difference;
+        if (a.id === state.selected) return -1;
+        if (b.id === state.selected) return 1;
+        return 0;
+    })[0];
+}
+
+function renderD() {
+    return SESSIONS.map((session) => {
+        let html = '<section class="session">' + sessionHead(session) + '<div class="session-body">';
+        session.tabs.forEach((tab) => {
+            if (tab.panes.length === 1) {
+                html += paneRow(tab.panes[0]);
+                return;
+            }
+            const meta = uniformMeta(tab);
+            const hoisted = meta ? shortMeta(tab, meta) : '';
+            const lead = mostImportant(tab.panes);
+            const detail = lead.title === tab.name ? lead.caption : lead.title + ' · ' + lead.caption;
+            const expanded = tab.id === 't1';
+            html += '<button class="group-head tab-head summary" type="button" aria-expanded="' + expanded + '">'
+                + CHEV + tabDot(tab)
+                + '<span class="group-label">' + esc(tab.name) + '</span>'
+                + '<span class="summary-detail">' + esc(detail) + '</span>'
+                + '<span class="count">' + tab.panes.length + '</span>'
+                + '</button>';
+            html += '<div class="tab-body"' + (expanded ? '' : ' hidden') + '>' + tabRows(tab, hoisted) + '</div>';
+        });
+        return html + '</div></section>';
+    }).join('');
+}
+
+function splitMap(tab) {
+    const cells = tab.layout || [];
+    const rects = cells.map((cell, index) => {
+        const pane = tab.panes[index];
+        const focused = pane && pane.id === state.selected;
+        return '<rect data-pane="' + (pane ? pane.id : '') + '"'
+            + (focused ? ' class="focus"' : '')
+            + ' x="' + (cell[0] * 7 + .5) + '" y="' + (cell[1] * 7 + .5) + '"'
+            + ' width="' + (cell[2] * 7 - 1) + '" height="' + (cell[3] * 7 - 1) + '" rx="1"></rect>';
+    }).join('');
+    return '<svg class="split-map" viewBox="0 0 15 15" aria-hidden="true">' + rects + '</svg>';
+}
+
+function renderE() {
+    return SESSIONS.map((session) => {
+        let html = '<section class="session">' + sessionHead(session) + '<div class="session-body">';
+        session.tabs.forEach((tab) => {
+            if (tab.panes.length === 1) {
+                html += paneRow(tab.panes[0]);
+                return;
+            }
+            const meta = uniformMeta(tab);
+            const hoisted = meta ? shortMeta(tab, meta) : '';
+            const note = hoisted ? '<span class="group-note">' + esc(hoisted) + '</span>' : '';
+            html += '<section class="tab-group">';
+            html += '<button class="group-head tab-head" type="button" aria-expanded="true">'
+                + CHEV + tabDot(tab)
+                + '<span class="group-label">' + esc(tab.name) + '</span>'
+                + note + splitMap(tab)
+                + '<span class="count">' + tab.panes.length + '</span>'
+                + '</button>';
+            html += '<div class="tab-body">' + tabRows(tab, hoisted) + '</div></section>';
+        });
+        return html + '</div></section>';
+    }).join('');
+}
+
+const VARIANTS = [
+    { badge: '0', title: '现状', description: 'session 内平铺并按状态排序，tab 边界消失；同名块只剩图标差异。', render: renderBase },
+    { badge: 'A', title: '子组竖轨', description: 'tab 头只在多块时出现，共享元信息上提，子行改用类型/命令；单块 tab 保持现状。', render: renderA },
+    { badge: 'B', title: '无边框卡片', description: '一个 tab 一块无边框卡片，靠留白分组；分组最直观，视觉重量也最大。', render: renderB },
+    { badge: 'C', title: '右对齐标签', description: '没有组头；tab 名变成右对齐 mono 标签，行距更紧。最安静，层级也最弱。', render: renderC },
+    { badge: 'D', title: '摘要折叠', description: '多块 tab 默认收成一行摘要（最需关注的块 + 总数），点开再展开；关注优先。', render: renderD },
+    { badge: 'E', title: '分屏缩略图', description: 'A 的变体：tab 头画出真实分屏，子行按屏位排序，让列表与画面一一对应。', render: renderE }
+];
+
+const gallery = document.getElementById('gallery');
+gallery.innerHTML = VARIANTS.map((variant) => {
+    return '<section class="demo" data-variant="' + variant.badge + '">'
+        + '<div class="demo-meta">'
+        + '<h2><span class="badge">' + variant.badge + '</span>' + variant.title + '</h2>'
+        + '<p>' + variant.description + '</p>'
+        + '</div>'
+        + '<div class="sidebar" role="group" aria-label="' + variant.title + '">' + variant.render() + '</div>'
+        + '</section>';
+}).join('');
+
+function selectPane(id) {
+    state.selected = id;
+    document.querySelectorAll('.pane-row').forEach((row) => {
+        row.classList.toggle('sel', row.dataset.pane === id);
+    });
+    document.querySelectorAll('.split-map rect').forEach((rect) => {
+        rect.classList.toggle('focus', rect.dataset.pane === id);
+    });
+}
+
+function toggleHead(head) {
+    const expanded = head.getAttribute('aria-expanded') === 'true';
+    head.setAttribute('aria-expanded', String(!expanded));
+    const body = head.nextElementSibling;
+    if (!body) return;
+    if (body.classList.contains('session-body') || body.classList.contains('tab-body') || body.classList.contains('card-fold')) {
+        body.hidden = expanded;
+    }
+}
+
+let toastTimer;
+function showToast(message) {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+        toast.hidden = true;
+    }, 1800);
+}
+
+document.addEventListener('click', (event) => {
+    const close = event.target.closest('.close');
+    if (close) {
+        const row = close.closest('.pane-row');
+        const pane = PANES[row.dataset.pane];
+        showToast('演示：将关闭「' + pane.title + '」');
+        return;
+    }
+    const head = event.target.closest('.group-head, .card-head');
+    if (head) {
+        toggleHead(head);
+        return;
+    }
+    const row = event.target.closest('.pane-row');
+    if (row) selectPane(row.dataset.pane);
+});
+
+document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const row = event.target.closest('.pane-row');
+    if (!row) return;
+    event.preventDefault();
+    selectPane(row.dataset.pane);
+});
+
+document.querySelectorAll('[data-theme-btn]').forEach((button) => {
+    button.addEventListener('click', () => {
+        document.documentElement.dataset.theme = button.dataset.themeBtn;
+        document.querySelectorAll('[data-theme-btn]').forEach((other) => {
+            other.classList.toggle('on', other === button);
+        });
+    });
+});
+</script>
+</body>
+</html>

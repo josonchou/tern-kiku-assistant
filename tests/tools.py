@@ -142,20 +142,19 @@ def run(h):
                        and h.lua_json(f"cx.session:pane({tool_id})").get("focused") is True),
         "returning to the original launch directory reuses its scratch",
     )
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    # Parking is Tern's own action; the plugin must keep managing the pane.
+    h.lua(f"cx.layout:park({tool_id}); return true")
 
     def hidden(_state):
-        panes = {pane["pane"]: pane for pane in h.lua_json("cx.session:panes()")}
-        tool = panes.get(tool_id)
-        return bool(tool and tool.get("parked") is True
-                    and panes.get(second_origin_id, {}).get("focused") is True)
+        tool = h.lua_json(f"cx.session:pane({tool_id})")
+        return bool(tool and tool.get("parked") is True)
 
-    h.wait_for(hidden, "hide parks the tool and restores source-pane focus")
-    assert task_alive(), "Hiding the tool ended its real foreground task"
+    h.wait_for(hidden, "native park keeps the tool pane parked")
+    assert task_alive(), "Parking the tool ended its real foreground task"
     assert int(pid_file.read_text().strip()) == task_pid
     h.ctl("shot scratch-terminal-parked")
 
+    h.lua(f"cx.layout:focus({second_origin_id}); return true")
     h.ctl("key ctrl+b")
     h.ctl("key t")
 
@@ -286,8 +285,7 @@ def run(h):
                        and pane.get("busy") is True),
         "parked-exit test shell starts its real foreground wait task",
     )
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    h.lua(f"cx.layout:park({failed_tool_id}); return true")
     h.wait_for(
         lambda _: bool((pane := h.lua_json(f"cx.session:pane({failed_tool_id})"))
                        and pane.get("parked") is True),
@@ -492,8 +490,7 @@ def run(h):
         )
         return result.returncode == 0 and result.stdout.strip() == str(stale_pid)
     h.wait_for(lambda _: stale_pid_alive(), "stale-record task is alive before reload")
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    h.lua(f"cx.layout:park({stale_tool_id}); return true")
     h.wait_for(
         lambda _: bool((pane := h.lua_json(f"cx.session:pane({stale_tool_id})"))
                        and pane.get("parked") is True),
@@ -659,11 +656,10 @@ def run(h):
                "post-reload info toast clears before adoption controls")
     # The persisted record names the pane, so the reloaded plugin manages it.
     h.lua(f"cx.layout:focus({unknown_tool_id}); return true")
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    h.lua(f"cx.layout:park({unknown_tool_id}); return true")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({unknown_tool_id})").get("parked") is True,
-        "adopted tool parks through the reloaded plugin",
+        "adopted tool parks natively",
     )
     assert unknown_pid_alive(), "Adopted park ended the tool shell"
     h.lua(f"cx.layout:focus({unknown_source['pane']}); return true")
@@ -716,10 +712,9 @@ def run(h):
     )
     moved_tool_before = h.lua_json(f"cx.session:pane({session_tool_id})")
     moved_panes_before = {pane["pane"] for pane in h.lua_json("cx.session:panes()")}
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
-    h.wait_for(lambda _state: _has_error_alert(h.ctl("tree")),
-               "a tool moved to another session is not managed there")
+    h.ctl("plugins run plugin.kiku.restore_tools")
+    h.wait_for(lambda state: not state.get("picker") and _has_info_toast(h.ctl("tree")),
+               "a tool moved to another session is not listed for restore")
     assert {pane["pane"] for pane in h.lua_json("cx.session:panes()")} == moved_panes_before
     moved_tool_after = h.lua_json(f"cx.session:pane({session_tool_id})")
     assert all(moved_tool_after.get(key) == moved_tool_before.get(key)
@@ -774,8 +769,7 @@ def run(h):
         return True
     h.wait_for(lambda _: orphan_task_alive(), "orphan recovery task is a live native process")
     assert Path(orphan_cwd_file.read_text().strip()).resolve() == orphan_directory.resolve()
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    h.lua(f"cx.layout:park({orphan_tool_id}); return true")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({orphan_tool_id})").get("parked") is True,
         "scratch parks before its origin tab closes",
@@ -884,13 +878,12 @@ def run_restart(h):
     assert restarted_alive(), "Open after native Restart ended the new shell"
     assert {pane["pane"] for pane in h.lua_json("cx.session:panes()")} == \
         restart_before | {failed_tool_id}, "Open after Restart created a duplicate tool pane"
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    h.lua(f"cx.layout:park({failed_tool_id}); return true")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({failed_tool_id})").get("parked") is True,
-        "hide after Restart parks the restarted pane",
+        "native park after Restart parks the restarted pane",
     )
-    assert restarted_alive(), "Hide after native Restart ended the new shell"
+    assert restarted_alive(), "Native park after Restart ended the new shell"
     assert not _has_error_alert(h.ctl("tree")), "Adopted management must not report a refusal"
     h.ctl("plugins run plugin.kiku.restore_tools")
     h.wait_for(lambda state: bool(state.get("picker")), "restore lists the parked restarted tool")

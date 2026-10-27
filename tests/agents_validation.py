@@ -17,14 +17,15 @@ def lua_string(value: str) -> str:
 
 RUNNER = r'''
 local source = %(source)s
-local stored, callbacks = {}, {}
+local stored, callbacks, timers = {}, {}, {}
 local view
 local tern = {
     json = { null = {} }, now = function() return 1000 end,
     kv = { get = function(key) return stored[key] end,
           set = function(key, value) stored[key] = value end },
-    timer = function() end, on = function(name, fn) callbacks[name] = fn end,
-    command = function() end, log = { error = function() end },
+    timer = function(ms, fn) timers[#timers + 1] = { ms = ms, fn = fn } end,
+    on = function(name, fn) callbacks[name] = fn end,
+    command = function() end, log = { error = function() end, warn = function() end },
     git = { repo = function() return { next = function() end } end },
 }
 local env = setmetatable({ require = function(path)
@@ -49,9 +50,14 @@ local cx = {
     panes = function() return panes end,
     pane = function(_, id) return paneMap[id] end,
     tab_of = function(_, id) local pane = paneMap[id]; return pane and pane.tab end,
-    tabs = function() return { { id = 1, session = 1 } } end,
+    tabs = function() return layoutState.tabs or { { id = 1, session = 1 } } end,
     focused = function() return focused end,
     layout = function(_, tab)
+      local roots = layoutState.roots or {}
+      if roots[tab] then
+        local focus = layoutState.focus or {}
+        return { tab = tab, root = roots[tab], focus = focus[tab] }
+      end
       return { tab = tab, root = { split = layoutState.split, ratio = layoutState.ratio,
         [1] = { pane = layoutState.left }, [2] = { pane = layoutState.right } } }
     end,
@@ -81,6 +87,16 @@ local function addPane(id, kind, block)
                  cwd = "/work", title = "pane " .. id, busy = false, running = false }
   panes[#panes + 1], paneMap[id] = pane, pane
 end
+local function pendingTimers() return #timers end
+local function flushTimers(limit)
+  local ran = 0
+  while #timers > 0 and ran < (limit or 50) do
+    local item = table.remove(timers, 1)
+    ran += 1
+    item.fn(cx)
+  end
+  return ran
+end
 local checks = 0
 local function eq(a, b, label)
   assert(a == b, label .. ": " .. tostring(a) .. " ~= " .. tostring(b))
@@ -90,7 +106,7 @@ local test = assert(loadstring(%(test_source)s))()
 test(agents, view, cx, stored, paneMap, function() return focused end,
      function(value) focused = value end, addPane, eq,
      function(value) deferredFocus = value end, function() return requestedFocus end,
-     layoutState, resizes)
+     layoutState, resizes, pendingTimers, flushTimers)
 print("checks=" .. tostring(checks))
 '''
 

@@ -103,11 +103,10 @@ def run_containing_repository(h, keybinding, lazygit_log):
     pane_id, pid = opened["pane"], launches[0][1]
     assert process_alive(pid)
     h.git("config", "kiku.reloadProbe", "metadata-updated", cwd=h.root)
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    h.lua(f"cx.layout:park({pane_id}); return true")
     h.wait_for(
         lambda state: any(card["pane"] == pane_id for card in state["park"]["cards"]),
-        "containing-repository Git metadata update preserves managed lazygit hide",
+        "native park keeps the managed lazygit in the parked pile",
     )
     assert process_alive(pid)
     h.lua(f"cx.layout:focus({source['pane']}); return true")
@@ -535,13 +534,12 @@ def run(h):
     assert dependency_bridge.exists() and process_alive(dependency_pid)
     dependency_executable.unlink()
     assert not dependency_executable.exists(), dependency_executable
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
-    assert not h.state().get("picker"), "q on lazygit opened an unexpected picker"
+    h.lua(f"cx.layout:park({dependency_pane}); return true")
+    assert not h.state().get("picker"), "native park opened an unexpected picker"
     h.wait_for(
         lambda _: bool((pane := h.lua_json(f"cx.session:pane({dependency_pane})"))
                        and pane.get("parked") is True),
-        "q parks lazygit after executable removal without restarting it",
+        "native park keeps lazygit after executable removal without restarting it",
     )
     assert process_alive(dependency_pid) and dependency_bridge.exists()
     h.lua(f"cx.layout:focus({dependency_source['pane']}); return true")
@@ -708,11 +706,10 @@ def run_restart(h):
         "Reuse must not create a duplicate pane"
     assert len(lazygit_launches(lazygit_log)) == launch_count, \
         "Reuse must not launch lazygit again"
-    h.ctl("key ctrl+b")
-    h.ctl("key q")
+    h.lua(f"cx.layout:park({pane_id}); return true")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({pane_id})").get("parked") is True,
-        "hide parks the relaunched lazygit pane",
+        "native park keeps the relaunched lazygit pane",
     )
     h.ctl("plugins run plugin.kiku.restore_tools")
     h.wait_for(lambda state: bool(state.get("picker")), "restore lists the parked lazygit tool")

@@ -58,3 +58,7 @@ Status: resolved
 - macOS真实Tern／Git／lazygit共112组核心回归和额外4种配置错误组合通过，独立非Git入口另行通过；实际截图、red/green、最终集成回归与限制见 [验证记录](../../docs/verification.md)。
 - Linux未实测；非本机上下文仅验证安全拒绝，远程执行按用户决定延后。安全模式不跨插件重载接管旧实例。
 - 全部本轮实施checkout已清理，保留验证产物；用户暂存内容、config.json及TODO.md原样保留。未推送、未建PR、未实际重命名本地目录或远端仓库。
+
+## Comments
+
+- 2026-10-27：用户确认 `Ctrl+B → q` 与 Tern 原生 **Park pane** 重复，要求删除插件的收起动作、保留恢复。实现删除 `plugin.kiku.hide_tool`、`hideToolKeybinding` 与 `lib/tools.luau` 的 `hide`；`open_*`、`restore_tools`、重载认领与 pane 生命周期观察器继续以实时 `pane.parked` 工作。代价是收起后不再自动回到最近来源窗格，也不再有“多个浮层时拒绝猜测”。现行契约见 [docs/design.md](../../docs/design.md) 的「收起改由 Tern 原生 park（2026-10-27）」。

@@ -30,7 +30,8 @@ return function(view, block, tern, state, cx)
         local function walk(node)
             for _, child in ipairs((node and node.c) or {}) do
                 local role = child.p and child.p.role
-                if role == "kiku.group" or role == "kiku.pane" then
+                if role == "kiku.group" or role == "kiku.pane"
+                    or role == "kiku.tab" or role == "kiku.compact" then
                     table.insert(list, child)
                 end
                 walk(child)
@@ -52,6 +53,29 @@ return function(view, block, tern, state, cx)
     local function fakeCx()
         local rendered = 0
         return { pane = 1, render = function() rendered += 1; state.renders = rendered end }
+    end
+    --- 把完整的展示模型拆成结构片与状态片，模拟窗口半部的写入顺序。
+    local function setModel(kv, model, rev)
+        rev = rev or 1
+        local rows, states = {}, {}
+        for _, row in ipairs(model.rows or {}) do
+            local copy = {}
+            for key, value in pairs(row) do
+                if key ~= "status" and key ~= "tone" and key ~= "tier" and key ~= "risk"
+                    and key ~= "value" and key ~= "rank" and key ~= "at" then
+                    copy[key] = value
+                end
+            end
+            rows[#rows + 1] = copy
+            if row.kind == "agent" then
+                states[row.id] = { s = row.status, r = row.risk, v = row.value, a = 0 }
+            end
+        end
+        kv["agents.rows"] = { rev = rev, rows = rows,
+            readMs = model.readMs or 40, visibleRows = model.visibleRows }
+        kv["agents.state"] = { rev = rev, vis = rev, counts = model.counts or {},
+            focused = model.focused, sidebar = model.sidebar, states = states,
+            readMs = model.readMs or 40 }
     end
     local function baseState()
         state.kv = {}
@@ -161,7 +185,7 @@ return function(view, block, tern, state, cx)
 
     -- Block view: each pane is one block with a head and category lines.
     baseState()
-    state.kv["agents.model"] = sampleModel()
+    setModel(state.kv, sampleModel())
     local def = state.block
     local st = def.init(cx, {}, nil)
     local tree = def.view(st, cx)
@@ -239,7 +263,7 @@ return function(view, block, tern, state, cx)
     for index = 3, #dotted.rows do
         dotted.rows[index].path = { "h0", "s0.4" }
     end
-    state.kv["agents.model"] = dotted
+    setModel(state.kv, dotted)
     local dottedState = def.init(cx, {}, nil)
     def.event(dottedState, { act = "fold", id = "main.2.s0.4" }, cx)
     eq(#blocks(def.view(dottedState, cx)), 2, "dotted group id collapses")
@@ -248,7 +272,7 @@ return function(view, block, tern, state, cx)
 
     -- h collapses, l expands.
     baseState()
-    state.kv["agents.model"] = sampleModel()
+    setModel(state.kv, sampleModel())
     st = def.init(cx, {}, nil)
     ok(def.key(st, { name = "h" }, cx), "h handled")
     eq(#blocks(def.view(st, cx)), 2, "h collapses session")
@@ -259,13 +283,12 @@ return function(view, block, tern, state, cx)
     baseState()
     local focusedModel = sampleModel()
     focusedModel.focused = 12
-    state.kv["agents.model"] = focusedModel
+    setModel(state.kv, focusedModel)
     local freshBlock = def.init(cx, {}, nil)
     eq(freshBlock.sel, "a12", "block selects the focused pane on load")
 
     -- A newer model is picked up by the block loop.
     local newer = sampleModel()
-    newer.seq = 8
     newer.counts = {}
     for index = #newer.rows, 1, -1 do
         local row = newer.rows[index]
@@ -273,11 +296,36 @@ return function(view, block, tern, state, cx)
             table.remove(newer.rows, index)
         end
     end
-    state.kv["agents.model"] = newer
+    setModel(state.kv, newer, 8)
     ok(#state.timers > 0, "loop scheduled")
     state.timers[1]()
     local fresh = def.view(freshBlock, cx)
     eq(#blocks(fresh), 3, "updated rows")
+
+    -- working 行由样式表脉动：心跳没有可见变化时不得重绘整棵树。
+    baseState()
+    setModel(state.kv, sampleModel())
+    local steadyBlock = def.init(cx, {}, nil)
+    local steadyRenders = state.renders
+    state.now = 100000 + 5000
+    state.timers[#state.timers]()
+    eq(state.renders, steadyRenders, "heartbeat does not repaint without visible changes")
+    state.now = 100000
+    local workingNode = byKey(blocks(def.view(steadyBlock, cx)), "a12")
+    local workingStatus
+    local function findStatus(node)
+        for _, child in ipairs((node and node.c) or {}) do
+            local role = child.p and child.p.role or ""
+            if role:find("kiku.status", 1, true) == 1 then
+                workingStatus = child
+                return
+            end
+            findStatus(child)
+        end
+    end
+    findStatus(workingNode)
+    eq(workingStatus.p.role, "kiku.status-working", "working row keeps its status role")
+    eq(textOf(workingStatus), "工作中", "working row renders a static glyph instead of an animation frame")
 
 
     -- 新增侧栏交互纯函数契约。
@@ -285,6 +333,14 @@ return function(view, block, tern, state, cx)
     eq(#attention, 2, "attention includes waiting and done only")
     eq(attention[1].status, "waiting_input", "attention waiting first")
     eq(attention[2].status, "done", "attention done")
+    local orderedAttention = view.attentionRows({
+        { kind = "agent", status = "done", at = 5, label = "done-old" },
+        { kind = "agent", status = "waiting_input", at = 1, label = "waiting" },
+        { kind = "agent", status = "done", at = 9, label = "done-new" },
+    })
+    eq(orderedAttention[1].status, "waiting_input", "global attention sorts waiting first")
+    eq(orderedAttention[2].label, "done-new", "done entries sort by activity")
+    eq(orderedAttention[3].label, "done-old", "older done entry follows")
     local viewMap = view.setViewMode({ ["1"] = "tree", ["2"] = "attention" }, 1, "attention")
     eq(view.viewMode(viewMap, 1), "attention", "view scoped to sidebar")
     eq(view.viewMode(viewMap, 2), "attention", "other sidebar unchanged")
@@ -320,7 +376,7 @@ return function(view, block, tern, state, cx)
     -- 事件层面确保关闭只写 close；风险确认的取消保持无意图。
     local closeModel = sampleModel()
     closeModel.rows[4].risk = "running"
-    state.kv["agents.model"] = closeModel
+    setModel(state.kv, closeModel)
     state.kv["agents.intent"] = nil
     local eventCx = fakeCx()
     eventCx.pick = function(self)
@@ -329,10 +385,8 @@ return function(view, block, tern, state, cx)
     local closeState = def.init(eventCx, {}, nil)
     def.event(closeState, { act = "close", id = "a14" }, eventCx)
     closeModel.rows[3].risk = "idle"
-    state.kv["agents.model"] = closeModel
-    closeModel.seq += 1
-    closeState.model = closeModel
-    closeState.seq = closeModel.seq
+    setModel(state.kv, closeModel, 2)
+    closeState = def.init(eventCx, {}, nil)
     def.event(closeState, { act = "close", id = "a13" }, eventCx)
     eq(state.kv["agents.intent"].act, "close", "close event writes close only")
     eq(state.kv["agents.intent"].jump, nil, "close event does not write jump")
@@ -346,5 +400,176 @@ return function(view, block, tern, state, cx)
     end
     eq(state.kv["agents.intent"].pane, selectedRow.pane, "operation entry targets the selected pane")
     eq(state.kv["agents.intent"].jump, nil, "operation entry does not jump")
+    -- E 方案：tab 头带布局缩略图；重复标题收成单行；共享 meta 只留在 tab 头。
+    baseState()
+    local tabbed = {
+        seq = 31, focused = 11, readMs = 500, visibleRows = 30, counts = {},
+        rows = {
+            { kind = "group", id = "h1", level = 1, label = "host-a", count = 4, path = { "h1" } },
+            { kind = "group", id = "s1", level = 2, label = "会话甲", count = 4, path = { "h1", "s1" } },
+            { kind = "tab", id = "t1", level = 3, label = "custom-framer", count = 3,
+              path = { "h1", "s1", "t1" }, note = "hotfix/FYDZBX", color = "teal",
+              focus = 11,
+              map = { split = "right", ratio = 0.5,
+                children = { { pane = 11 },
+                  { split = "down", ratio = 0.5, children = { { pane = 12 }, { pane = 13 } } } } } },
+            { kind = "agent", id = "a11", pane = 11, host = 1, session = 1, tab = 1,
+              path = { "h1", "s1", "t1" }, label = "custom-framer",
+              detail = "custom-framer · hotfix/FYDZBX", value = "终端 · zsh", status = "idle",
+              rank = 4, tone = "muted", icon = "terminal", tier = "recent",
+              compact = true, hideMeta = true },
+            { kind = "agent", id = "a12", pane = 12, host = 1, session = 1, tab = 1,
+              path = { "h1", "s1", "t1" }, label = "custom-framer",
+              detail = "custom-framer · hotfix/FYDZBX", value = "终端 · pnpm dev",
+              status = "working", rank = 2, tone = "accent", icon = "terminal",
+              tier = "normal", compact = true, hideMeta = true },
+            { kind = "agent", id = "a13", pane = 13, host = 1, session = 1, tab = 1,
+              path = { "h1", "s1", "t1" }, label = "omp",
+              detail = "custom-framer · hotfix/FYDZBX", value = "完成", status = "done",
+              rank = 3, tone = "success", icon = "app-omp", tier = "recent",
+              compact = false, hideMeta = true, model = "gpt-6" },
+            { kind = "agent", id = "a90", pane = 90, host = 1, session = 1, tab = 2,
+              depth = 2, path = { "h1", "s1" }, label = "work",
+              detail = "work · hotfix/FYDZBX", value = "终端 · zsh", status = "idle",
+              rank = 4, tone = "muted", icon = "terminal", tier = "recent",
+              compact = false, hideMeta = false },
+        },
+    }
+    setModel(state.kv, tabbed)
+    local tabState = def.init(cx, {}, nil)
+    local tabTree = def.view(tabState, cx)
+    local tabList = blocks(tabTree)
+    eq(#tabList, 7, "tab header, tab panes and a flat tab row")
+    local function bodyWithKey(tree, key)
+        local found
+        local function holds(node)
+            for _, child in ipairs(node.c or {}) do
+                if child.p and child.p.key == key then
+                    return true
+                end
+            end
+            return false
+        end
+        local function walk(node)
+            if node.p and node.p.role == "kiku.body" and holds(node) then
+                found = node
+            end
+            for _, child in ipairs(node.c or {}) do
+                walk(child)
+            end
+        end
+        walk(tree.main)
+        return found
+    end
+    local function directKeys(node)
+        local keys = {}
+        for _, child in ipairs((node and node.c) or {}) do
+            if child.p and child.p.key then
+                keys[child.p.key] = true
+            end
+        end
+        return keys
+    end
+    local tabHeader = byKey(tabList, "t1")
+    ok(tabHeader ~= nil, "tab header exists")
+    eq(tabHeader.p.role, "kiku.tab", "tab header role")
+    eq(textOf(tabHeader.c[3]), "custom-framer", "tab header label")
+    eq(textOf(tabHeader.c[4]), "hotfix/FYDZBX", "tab header note")
+    eq(textOf(tabHeader.c[6]), "3", "tab header count")
+    eq(tabHeader.c[2].p.role, "kiku.tabdot-teal", "tab color dot")
+    eq(tabHeader.c[2].p.tone, nil, "tab color dot uses its own role, not tone")
+    local map = tabHeader.c[5]
+    eq(map.p.role, "kiku.map", "layout map rendered")
+    eq(map.c[1].p.role, "kiku.mapsplit", "map root split")
+    eq(map.c[1].k, "row", "right split becomes a row")
+    eq(map.c[1].c[2].k, "col", "down split becomes a column")
+    eq(map.c[1].c[1].p.role, "kiku.mapcell", "map leaf")
+    eq(map.c[1].c[1].p.tone, "accent", "focused pane is accented")
+    eq(map.c[1].c[2].c[1].p.tone, nil, "other panes stay plain")
+    local sessionBody = bodyWithKey(tabTree, "t1")
+    local sessionKeys = directKeys(sessionBody)
+    eq(sessionKeys.a90, true, "single-pane tab row stays at session level")
+    eq(sessionKeys.a11, nil, "tab panes stay under the tab header")
+    eq(directKeys(bodyWithKey(tabTree, "a11")).a90, nil,
+        "single-pane tab is not nested in the previous tab")
+    -- 侧栏自身有焦点时，缩略图跟着用户选中的行，而不是键盘焦点。
+    tabState.model.sidebar = 1
+    tabState.sel = "a12"
+    local selectedTab = byKey(blocks(def.view(tabState, cx)), "t1")
+    local selectedMap = selectedTab.c[5]
+    eq(selectedMap.c[1].c[1].p.tone, nil, "selection leaves the first cell plain")
+    eq(selectedMap.c[1].c[2].c[1].p.tone, "accent", "selection accents its own cell")
+    tabState.model.sidebar = nil
+    -- 选中的工作窗格不在这个 tab 时，缩略图退回该 tab 自己的焦点。
+    tabState.model.focused = 99
+    local fallbackTab = byKey(blocks(def.view(tabState, cx)), "t1")
+    eq(fallbackTab.c[5].c[1].c[1].p.tone, "accent", "map falls back to the tab focus")
+    local compact = byKey(tabList, "a11")
+    eq(compact.p.role, "kiku.compact", "compact row role")
+    eq(compact.p.tone, "accent", "compact row keeps selection")
+    eq(textOf(compact.c[1].c[1]), "终端 · zsh", "compact row keeps the type caption")
+    eq(compact.c[1].c[1].p.role, "kiku.status-idle", "compact row reuses the status dot")
+    eq(compact.c[2].p.role, "kiku.close", "compact row keeps its close control")
+    eq(#compact.c, 2, "compact row drops the meta line")
+    eq(textOf(byKey(tabList, "a12").c[1].c[1]), "终端 · pnpm dev",
+        "working compact row shows its command")
+    local full = byKey(tabList, "a13")
+    eq(full.p.role, "kiku.pane", "agent keeps the full card")
+    eq(#full.c, 3, "agent keeps a model-only meta line")
+    eq(textOf(full.c[3].c[1]), "gpt-6", "hoisted worktree leaves the model")
+    def.event(tabState, { act = "fold", id = "main.3.t1" }, cx)
+    eq(#blocks(def.view(tabState, cx)), 4, "tab fold keeps its header and flat tab")
+    def.event(tabState, { act = "fold", id = "main.3.t1" }, cx)
+    eq(#blocks(def.view(tabState, cx)), 7, "tab fold expands again")
+    state.kv["agents.intent"] = nil
+    def.event(tabState, { act = "jump", id = "main.4.a12~h" }, cx)
+    eq(state.kv["agents.intent"].pane, 12, "compact head click jumps to its pane")
+    state.kv["agents.intent"] = nil
+    def.event(tabState, { act = "close", id = "main.4.a12~x" }, cx)
+    eq(state.kv["agents.intent"].act, "close", "compact close writes its intent")
+    def.event(tabState, { act = "fold", id = "main.2.s1" }, cx)
+    eq(#blocks(def.view(tabState, cx)), 2, "session fold hides the tab header")
+    -- P1：两片各自带 rev；状态片 rev 变化但可见摘要不变时不重绘。
+    baseState()
+    setModel(state.kv, sampleModel(), 1)
+    local sliceBlock = def.init(cx, {}, nil)
+    local beforeSliceRenders = state.renders
+    state.kv["agents.state"].rev = 2
+    state.timers[#state.timers]()
+    eq(state.renders, beforeSliceRenders, "invisible state change skips the render")
+    state.kv["agents.state"].rev, state.kv["agents.state"].vis = 3, 3
+    state.timers[#state.timers]()
+    eq(state.renders, beforeSliceRenders + 1, "visible state change renders once")
+    state.kv["agents.rows"].rev = 4
+    state.timers[#state.timers]()
+    eq(state.renders, beforeSliceRenders + 2, "structure revision forces a render")
+    state.kv["agents.state"].states = {}
+    state.kv["agents.state"].rev, state.kv["agents.state"].vis = 5, 5
+    state.timers[#state.timers]()
+    local idleRows = true
+    for _, row in ipairs(sliceBlock.model.rows) do
+        if row.kind == "agent" and row.status ~= "idle" then
+            idleRows = false
+        end
+    end
+    eq(idleRows, true, "rows without state render as idle")
+
+
+    -- 只换焦点（可见摘要前进）也要重绘并移动选中态。
+    baseState()
+    local fastModel = sampleModel()
+    fastModel.readMs = 40
+    setModel(state.kv, fastModel, 1)
+    local focusBlock = def.init(cx, {}, nil)
+    local focusRenders = state.renders
+    state.kv["agents.state"].rev = 2
+    state.kv["agents.state"].vis = 2
+    state.kv["agents.state"].focused = 12
+    state.timers[#state.timers]()
+    eq(state.renders, focusRenders + 1, "focus-only change repaints the sidebar")
+    eq(focusBlock.sel, "a12", "selection follows the new focus")
+
+    -- 跟随焦点的轮询节奏不沿用意图链的 40 ms。
+    eq(state.timers[#state.timers].ms, 150, "visible sidebar polls at 150 ms")
     return checks
 end

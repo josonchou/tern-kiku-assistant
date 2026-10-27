@@ -45,7 +45,8 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.splitMode=nil
         state.isGitRepo=true
         state.repoChecks=0
-        tools.register({terminalKeybinding="ctrl+b>q",lazygitKeybinding="",hideToolKeybinding="",endToolKeybinding=""},resolver(),nil)
+        tools.register({terminalKeybinding="ctrl+b>t",lazygitKeybinding="",endToolKeybinding=""},resolver(),nil)
+        eq(state.commands.hide_tool==nil,true)
     end
     local function toolPanes()
         local found={}
@@ -167,7 +168,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(cx.session:layout(11).floats[1].over,1)
         eq(cx.session:layout(11).floats[2].over,1)
         state.tick()
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(after[2].pane)
         eq(cx.session:pane(after[2].pane).parked,true)
         state.pickHandler=chooseFirst
         state.commands.restore_tools.run(cx)
@@ -181,10 +182,10 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(after[2].pane),nil)
 
-    elseif selectedCase=="scratch_hide_restore_and_end" then
+    elseif selectedCase=="scratch_park_restore_and_end" then
         setup()
         local scratch=openScratch()[1]
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(scratch.pane)
         eq(cx.session:pane(scratch.pane).parked,true)
         state.pickHandler=chooseFirst
         state.commands.restore_tools.run(cx)
@@ -198,7 +199,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(scratch.pane),nil)
 
-    elseif selectedCase=="glance_pip_keeps_leader_actions" then
+    elseif selectedCase=="glance_pip_restore_and_end" then
         setup()
         local scratch=openScratch()[1]
         eq(cx.session:focused(),scratch.pane)
@@ -206,8 +207,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.focus=1
         eq(cx.session:pane(scratch.pane).floating,true)
         eq(cx.session:pane(scratch.pane).parked==true,false)
-        state.commands.hide_tool.run(cx)
-        eq(#state.toasts,0)
+        cx.layout:park(scratch.pane)
         eq(cx.session:pane(scratch.pane).parked,true)
         state.pickHandler=chooseFirst
         state.commands.restore_tools.run(cx)
@@ -221,35 +221,10 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(scratch.pane),nil)
 
-    elseif selectedCase=="glance_ambiguous_pip_refuses_to_guess" then
-        setup()
-        openScratch()
-        state.panes[1].cwd="/work/other"
-        state.focus=1
-        local all=openScratch()
-        eq(#all,2)
-        state.focus=1
-        state.commands.hide_tool.run(cx)
-        eq(state.toasts[#state.toasts].title,"工具身份未确认")
-        for _,pane in ipairs(all) do eq(cx.session:pane(pane.pane).parked==true,false) end
-        eq(cx.session:pane(all[1].pane).exited,nil)
-        eq(cx.session:pane(all[2].pane).exited,nil)
-
-    elseif selectedCase=="glance_other_tab_keeps_pip" then
-        setup()
-        local scratch=openScratch()[1]
-        state.tabs={{id=11,session=9},{id=12,session=9}}
-        state.addPane(3,{cwd="/work/project",tab=12})
-        state.layouts[12]={tab=12,root={pane=3},floats={},focus=3}
-        state.focus=3
-        state.commands.hide_tool.run(cx)
-        eq(cx.session:pane(scratch.pane).parked==true,false)
-        eq(state.toasts[#state.toasts].title,"工具身份未确认")
-
     elseif selectedCase=="parked_restore_returns_origin_tab" then
         setup()
         local scratch=openScratch()[1]
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(scratch.pane)
         state.tabs={{id=11,session=9},{id=12,session=9}}
         state.addPane(3,{cwd="/work/project",tab=12})
         state.layouts[12]={tab=12,root={pane=3},floats={},focus=3}
@@ -263,7 +238,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
     elseif selectedCase=="orphan_restore_reassigns_tab" then
         setup()
         local scratch=openScratch()[1]
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(scratch.pane)
         state.tabs={{id=12,session=9}}
         state.panes[1].tab=12
         state.panes[2].tab=12
@@ -282,7 +257,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
     elseif selectedCase=="orphan_conflict_preserves_both_instances" then
         setup()
         local original=openScratch()[1]
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(original.pane)
         state.tabs={{id=12,session=9}}
         state.panes[1].tab=12
         state.panes[2].tab=12
@@ -318,20 +293,17 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         setup()
         local original=openScratch()[1]
         local freshTools=fresh("tools")
-        freshTools.register({terminalKeybinding="ctrl+b>q",lazygitKeybinding="",hideToolKeybinding="",endToolKeybinding=""},resolver(),nil)
+        freshTools.register({terminalKeybinding="ctrl+b>t",lazygitKeybinding="",endToolKeybinding=""},resolver(),nil)
         state.focus=1
         state.commands.open_terminal.run(cx)
         eq(#toolPanes(),1)
         eq(toolPanes()[1].pane,original.pane)
         eq(cx.session:focused(),original.pane)
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(original.pane)
         eq(cx.session:pane(original.pane).parked,true)
         eq(#state.toasts,0)
         -- A record whose pane is gone authorizes nothing and blocks nothing.
         cx.layout:close(original.pane)
-        state.focus=1
-        state.commands.hide_tool.run(cx)
-        eq(state.toasts[#state.toasts].title,"工具身份未确认")
         eq(cx.session:pane(original.pane),nil)
         state.commands.open_terminal.run(cx)
         eq(#toolPanes(),1)
@@ -344,7 +316,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         local scratch=openScratch()[1]
         eq(#toolPanes(),1)
         eq(cx.session:focused(),scratch.pane)
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(scratch.pane)
         eq(cx.session:pane(scratch.pane).parked,true)
         eq(#state.toasts,0)
         state.pickHandler=chooseFirst
@@ -360,7 +332,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         -- A frozen sampler is the state a busy full-screen tool can create. No
         -- action may consult it or wait for it.
         state.frozenSample=state.samples+1
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(scratch.pane)
         eq(cx.session:pane(scratch.pane).parked,true)
         eq(#state.toasts,0)
         eq(state.samples,0)
@@ -412,7 +384,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(#toolPanes(),1)
         eq(cx.session:focused(),original.pane)
         eq(state.toasts[#state.toasts]~=nil,false)
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(original.pane)
         eq(cx.session:pane(original.pane).parked,true)
         state.pickHandler=chooseFirst
         state.commands.restore_tools.run(cx)
@@ -620,9 +592,8 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(cx.session:pane(1).kind,"agent")
         eq(cx.session:pane(1).running.line,"omp")
         eq(cx.session:pane(2).kind,"git")
-        state.commands.hide_tool.run(cx)
+        cx.layout:park(scratch.pane)
         eq(cx.session:pane(scratch.pane).parked,true)
-        eq(cx.session:focused(),2)
         state.pickHandler=chooseFirst
         state.commands.restore_tools.run(cx)
         eq(cx.session:pane(scratch.pane).parked,false)
@@ -757,7 +728,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.existingPaths={
             ["/bin/zsh"]=true,["/usr/bin/git"]=true,["/opt/homebrew/bin/lazygit"]=true,
         }
-        tools.register({terminalKeybinding="",lazygitKeybinding="",hideToolKeybinding="",endToolKeybinding=""},
+        tools.register({terminalKeybinding="",lazygitKeybinding="",endToolKeybinding=""},
             fresh("executables").new({}),nil)
         state.commands.open_lazygit.run(cx)
         local opened=toolPanes()[1]
@@ -778,7 +749,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
     elseif selectedCase=="missing_program_still_reports_failure" then
         setup()
         state.existingPaths={["/bin/zsh"]=true,["/usr/bin/git"]=true}
-        tools.register({terminalKeybinding="",lazygitKeybinding="",hideToolKeybinding="",endToolKeybinding=""},
+        tools.register({terminalKeybinding="",lazygitKeybinding="",endToolKeybinding=""},
             fresh("executables").new({}),nil)
         state.commands.open_lazygit.run(cx)
         eq(#toolPanes(),0)

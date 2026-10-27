@@ -22,26 +22,25 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 | --- | --- |
 | 打开 lazygit | **Ctrl+B → Option+G** |
 | 打开临时终端 | **Ctrl+B → t** |
-| 收起当前工具浮窗（停放保活） | **Ctrl+B → q** |
 | 结束当前工具浮窗 | **Ctrl+B → Shift+Q** |
 
-**lazygit** 与**临时终端**都默认在来源窗格右下角打开 Tern 原生 PiP，使用同一套创建、复用、收起和结束流程。启动目录取当前聚焦 block 的可靠绝对 `PaneInfo.cwd`，包括 OMP/agent、Git、File 等非终端 block；不追溯最初来源，也不强制切到 Git 根目录。目录未知时拒绝，不把原生 block 的 file/root `path` 猜作目录。非 Git 目录仍可打开临时终端；lazygit 会在创建任何 pane 前执行 `git rev-parse --is-inside-work-tree`，不是 Git 仓库时直接提示并停止，不启动 lazygit，也不会自动执行 `git init`。
+**lazygit** 与**临时终端**都默认在来源窗格右下角打开 Tern 原生 PiP，使用同一套创建、复用、恢复和结束流程。启动目录取当前聚焦 block 的可靠绝对 `PaneInfo.cwd`，包括 OMP/agent、Git、File 等非终端 block；不追溯最初来源，也不强制切到 Git 根目录。目录未知时拒绝，不把原生 block 的 file/root `path` 猜作目录。非 Git 目录仍可打开临时终端；lazygit 会在创建任何 pane 前执行 `git rev-parse --is-inside-work-tree`，不是 Git 仓库时直接提示并停止，不启动 lazygit，也不会自动执行 `git init`。
 
 **单实例按“创建时的 tab + 启动目录 + 工具类型”区分**。同一 tab、同一启动目录下，lazygit 和临时终端各保留一个受管实例；从该 tab 内另一个同目录窗格打开，会复用同一个对应工具。两种工具可以同时显示，不自动收起对方。不同 tab 或不同启动目录互不混用。目录采用 Tern 继承到的绝对路径，不额外合并符号链接别名。
 
 启动目录和创建 tab 是固定归属：从 A 启动的终端 `cd` 到 B 后，从 A 再打开仍找回它，不重置其内部目录。手动将工具移到另一 tab 后，从原 tab 再打开会带回原实例。每次打开恢复默认形态——两者都回到右下角 PiP 并聚焦——而不是保留手动拖动、缩放或停靠位置；不会重启程序或重排无关 block。尺寸采用 Tern 原生默认，不承诺固定百分比。
 
-两种工具都使用原生 PiP 的聚焦放大、失焦小卡片、调整尺寸、拖动、展开、贴边隐藏和停靠；展开填满所属窗格区域，不保证占满整个 tab。Tern 0.9.5 的插件 API 没有设置 PiP 尺寸或自动展开的入口，因此插件只能以聚焦状态打开（原生允许的最大标准尺寸），展开仍需用户操作。原生 **stash** 贴边隐藏仍留边缘标签；插件 **q** 使用 **park** 收进会话牌堆，二者不同。q 保留程序与任务，优先返回最近唤出该工具的窗格；再次打开可以恢复原实例。
+两种工具都使用原生 PiP 的聚焦放大、失焦小卡片、调整尺寸、拖动、展开、贴边隐藏和停靠；展开填满所属窗格区域，不保证占满整个 tab。Tern 0.9.5 的插件 API 没有设置 PiP 尺寸或自动展开的入口，因此插件只能以聚焦状态打开（原生允许的最大标准尺寸），展开仍需用户操作。原生 **stash** 贴边隐藏仍留边缘标签；Tern 原生的 **Park pane** 使用 **park** 收进会话牌堆，二者不同，插件不再提供自己的收起快捷键。停放保留程序与任务，再次打开可以恢复原实例。
 
 命令面板的“恢复收起的工具”列出按 pane 归属仍然有效的停放 lazygit 与临时终端（包括插件重载后按记录认领的实例）：原归属 tab 存在时回到原 tab；原 tab 已消失时，显式恢复到当前 tab 并重新建立归属。若已有同键实例，先选择打开已有实例或取消，原停放实例保持原样，不自动关闭任意一个。来源窗格单独关闭不再主动收起或结束工具；关闭整个 tab、会话或宿主仍遵循 Tern 原生规则，插件不复活已结束的进程。
 
-**q／Shift+Q 管理当前工具浮窗，包括 lazygit 与临时终端，不操作普通窗格**。收起按 pane ID 停放；结束需确认，默认取消，确认框展示该窗格实时的标题、目录与前台命令（或“无前台命令”），不再写死程序名。确认后按 pane ID 关闭，不删除终端中创建的文件。裸 **Esc／Ctrl+C** 交给程序，插件不拦截；lazygit 自身的切换、关闭和退出仍使用原生操作。
+**Shift+Q 结束当前工具浮窗，包括 lazygit 与临时终端，不操作普通窗格**。收起交给 Tern 原生 **Park pane**：插件按 pane 归属继续管理已停放的实例，不要求由插件触发停放。结束需确认，默认取消，确认框展示该窗格实时的标题、目录与前台命令（或“无前台命令”），不再写死程序名。确认后按 pane ID 关闭，不删除终端中创建的文件。裸 **Esc／Ctrl+C** 交给程序，插件不拦截；lazygit 自身的切换、关闭和退出仍使用原生操作。
 
 **激活 block 描边**：插件通过 `tern.css` 安装全局样式，用当前主题的 `--accent` 色给激活 block 加圆角描边，并隐藏原先的顶部渐变线；PiP 聚焦时同样显示主题色描边。
 
 **启动不显示内部命令**：临时终端沿用 Tern 默认交互 shell（登录参数与 shell integration 不变），插件通过私有启动目录和宿主 `spawn` 钩子在该 shell 启动前静默记录 PID，供排障与记录使用，不再向终端键入 `printf`／标记。lazygit 直接用 `Launch.command` 在创建时启动，不向 shell 键入命令，因此创建流程不等待提示符。默认 shell 不是受支持形态时，插件保留窗格并提示原因，不静默降级。
 
-**安全模式**：工具归属只由「记录时的 pane ID + 主机、会话、归属 tab、启动目录」决定；pane 仍存在且是 terminal／agent 窗格即管理，不再校验 PID、父进程或启动代次。因此原生 Restart 后的同一 pane 仍可复用、收起和结束，插件重载后也会按记录认领仍存在的 pane；pane 不存在时不认领任何对象。代价是：重启后的空 shell 仍可被收起／关闭，Shift+Q 关闭的可能已不是原来的 lazygit 或终端任务；确认框以实时 pane 信息呈现。不承诺多个窗口并发打开时全局唯一。
+**安全模式**：工具归属只由「记录时的 pane ID + 主机、会话、归属 tab、启动目录」决定；pane 仍存在且是 terminal／agent 窗格即管理，不再校验 PID、父进程或启动代次。因此原生 Restart 后的同一 pane 仍可复用、被原生停放和结束，插件重载后也会按记录认领仍存在的 pane；pane 不存在时不认领任何对象。代价是：重启后的空 shell 仍可被停放／关闭，Shift+Q 关闭的可能已不是原来的 lazygit 或终端任务；确认框以实时 pane 信息呈现。不承诺多个窗口并发打开时全局唯一。
 
 重载前已停放的旧终端，可从 Tern 原生 **Parked panes**（默认 **Ctrl+Shift+↑**）恢复；这是原生视图恢复，不会重新执行启动命令。
 
@@ -49,7 +48,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 插件仅在确认来源属于本机且目录可知时执行本机操作；远程上下文、主机或来源目录未知时拒绝，不把远程路径当成本机路径。配置的可执行程序路径应指向单个可执行文件，而不是 shell 命令；显式路径存在且可执行时优先，未配置、失效或不可执行时回退到本机 `PATH`，并说明实际使用路径；两者均不可用时停用相应功能并说明本机、程序、配置位置及原因。独立的 `realpath` 缺失只影响正常与危险移除，不影响创建、打开或快捷工具。命令面板会按依赖隐藏不可用的启动项；快捷键或直接调用仍会检查依赖并提示，不会先创建终端再报告缺失。
 
-快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.hide_tool`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.realpath`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；新增 `worktreesPath` 作为集中默认目录。以下示例展示可配置字段，不要求覆盖现有用户配置：
+快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.realpath`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；新增 `worktreesPath` 作为集中默认目录。以下示例展示可配置字段，不要求覆盖现有用户配置：
 
 ```json
 {
@@ -59,7 +58,6 @@ tern plugin link ~/Workspace/tern-kiku-assistant
   "manageKeybinding": "",
   "lazygitKeybinding": "ctrl+b>alt+g",
   "terminalKeybinding": "ctrl+b>t",
-  "hideToolKeybinding": "ctrl+b>q",
   "endToolKeybinding": "ctrl+b>shift+q",
   "executables": {
     "git": "",
@@ -85,12 +83,15 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 ## Agent 侧栏
 
+> **状态：已下线（2026-10-27）。** 侧栏 Block、命令、事件与采样定时器都不再注册，`agentsSidebar` 配置项保留但当前不生效；实现与测试完整保留。重新启用需在 `lib/features.luau` 把 `agentsSidebar` 设为 `true`，并在 `plugin.toml` 恢复 `[[blocks]]`（`id = "agents"`）声明，两者必须同时生效。以下为下线前的行为说明。
+
 **Kiku：切换 Agent 侧栏**（默认 **Ctrl+B → Shift+A**）在本机每个标签页左侧打开或关闭侧栏；**Kiku：跳到下一个需要关注的 Agent**（默认 **Ctrl+B → A**）依次聚焦“等待输入”或“完成未读”的 Agent。快捷键可在 `agentsSidebar` 配置中覆盖，不抢占裸 `Esc`／`Ctrl+C`。
 
-- 侧栏不显示标题或计数栏，直接展示会话树。列表覆盖全部会话与标签页的**所有窗格**：Agent、普通 shell，以及 Git／File／Board 等原生 block；侧栏自身与 Carly 不列出。按 host（存在多个 host 时）→ session 分组；同一 session 下的所有窗格同层并排，不按标签页分组。组头可折叠，形如一节标题：左侧折叠箭头、组名与右对齐计数，悬停整行高亮。窗格行挂在组头下的缩进列里，用一条 1px 竖轨表示归属，自身不带描边盒子：第一行是图标、标题与状态，第二行是等宽字体的工作树／分支（左侧）与模型（右侧）。选中行使用主题色的 2px 内条加淡色底，与 Tern 自带列表一致；行距比 Tern 的 16px 区块间隔紧凑（组头间距 10px、行间 1px）。点击任意一行都跳转；侧栏的选中态跟随 Tern 当前聚焦的 block，而不是侧栏自己的内部状态。
+- 侧栏不显示全局标题或计数栏，直接展示会话树。列表覆盖全部会话与标签页的**所有窗格**：Agent、普通 shell，以及 Git／File／Board 等原生 block；侧栏自身与 Carly 不列出。层级为 host（存在多个 host 时）→ session → tab（仅当同一 tab 有多个窗格）→ 窗格；单窗格 tab 不额外加层，直接以普通行显示。tab 头可折叠：左侧箭头、原生 tab 颜色点、tab 名（用户命名优先，否则取布局首块标题）、共享工作树／分支（仅当组内一致）、15px 分屏缩略图与右对齐块数。窗格行挂在组头下的缩进列里，用一条 1px 竖轨表示归属，自身不带描边盒子；同 tab 内按布局左／上先排序，标题重复且共享元信息时收成单行类型／程序行，不再重复标题与工作树。选中行使用主题色的 2px 内条加淡色底，与 Tern 自带列表一致；行距比 Tern 的 16px 区块间隔紧凑（组头间距 10px、行间 1px）。点击任意一行都跳转；侧栏的选中态跟随 Tern 当前聚焦的 block，而不是侧栏自己的内部状态。
 - 版式跟随 Tern 自身的设计词汇：标题与状态用界面字体（`--sans`），工作树、分支与模型用等宽字体（`--mono`），颜色全部取自主题 token（`--t1`～`--t4`、`--l1`～`--l3`、`--chip-bg`、`--accent`），亮度层级由实测计算样式确认，深浅主题都按同一套规则渲染。
-- Agent 使用 Tern 的五种状态；普通 shell 显示“运行中／就绪／已退出”，其他原生 block 显示“面板”。工作中的 Agent 行以旋转字形脉冲与主题色区分。
-- 保留 host／session 分组，组的位置不再随成员状态或活动时间跳动；只在组内按“等待输入 > 工作中 > 完成未读 > 空闲 > 已退出”排序，同状态按最近活动时间排序。
+- Agent 使用 Tern 的五种状态；普通 shell 与原生 block 用窗格类型和前台程序区分（终端 · zsh、终端 · pnpm dev、文件、Git、插件、浏览器等），不再一律显示“就绪／面板”。工作中的 Agent 行以旋转字形脉冲与主题色区分。
+- host／session 组的位置固定；session 内的 tab 单元按组内最高状态（等待输入 > 工作中 > 完成未读 > 空闲 > 已退出）排序，同状态按原生 tab 顺序，不按活动时间跳动；tab 内窗格按布局屏位排序。关注视图仍是跨 tab 的全局视图，等待输入优先，完成按活动时间排序。
+- 分屏缩略图用嵌套 row／col 表示右／下分屏，15px 内等分格子（真实比例会产生不足 1px 的格子），当前选中／焦点块用主题色标出；选中块在其他 tab 或缩略图外时，退回该 tab 的布局焦点。缩略图只读，点击它仍然折叠 tab。
 - 热度沿用 2 分钟／1 小时／24 小时分档：标题从近期的主文字色与更重的字重，逐步转成更淡的两级灰。热度只影响标题明度与字重；不额外分组、不自动删除。行距、内边距等紧凑度属于独立的外观要求（见上一条），不随热度变化。
 - 完成状态一直保留到该 Agent 所在标签页成为当前标签页或该窗格获得焦点；“等待输入”只在 Agent 恢复工作后清除。
 - 侧栏内 `j`/`k` 移动并跳过分组头，`Enter` 跳转，`←`/`→` 或 `h`/`l` 折叠／展开分组；鼠标点击组头同样折叠／展开，组头的折叠箭头（展开朝下、折叠朝右）与计数保持不变。点击窗格行跳转。跳转会切换到目标 session，必要时先切换 host。
@@ -191,10 +192,10 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 - `defaultPath`：额外的候选父目录，排在集中默认目录和已有 worktree 父目录之后。空字符串表示不添加。
 - `keybinding`：创建 worktree 的快捷键。`>` 分隔先后按下的组合键，`+` 表示同时按下；空字符串回退到 `ctrl+b>shift+g`。
 - `manageKeybinding`：管理 worktree 的独立快捷键，格式相同；空字符串表示不绑定，仍可从命令面板运行。
-- `lazygitKeybinding`、`terminalKeybinding`、`hideToolKeybinding`、`endToolKeybinding`：对应快捷工具的可配置快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>q`、`ctrl+b>shift+q`。
+- `lazygitKeybinding`、`terminalKeybinding`、`endToolKeybinding`：对应快捷工具的可配置快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>shift+q`。收起使用 Tern 原生 **Park pane**，不再有插件键位。
 - `executables.git`、`executables.lazygit`、`executables.realpath`：对应程序的本机可执行文件路径；留空或路径不可用时从本机 `PATH` 回退查找。Git、lazygit、realpath 各按依赖门控对应功能，不会自动安装程序。
 - `agentsSidebar`：Agent 侧栏配置。`columns` 是目标列数（只影响新建侧栏，之后尊重拖动）；`sampleMs` 是窗口采样间隔，`readMs` 是意图轮询间隔（Block 读取默认 500 ms，配置值达到 100 ms 时沿用）；`visibleRows` 是列表最大可见行；`showModel` 控制工作树标签后是否附加模型；`toggleKeybinding`／`nextKeybinding` 对应两个动作；`staleRecentMs`／`staleIdleMs`／`staleOldMs` 是 2 分钟、1 小时、24 小时三档，必须递增；`previousKeybinding` 是“返回上一个工作窗格”的快捷键，空字符串表示只用命令面板。
-- 原有配置字段仍按原语义读取，新增字段采用默认值；不必将示例完整复制到已有配置中。未知字段或字段类型错误会明确报错，并阻止新工具启动，不会静默使用默认配置。
+- 原有配置字段仍按原语义读取，新增字段采用默认值；不必将示例完整复制到已有配置中。未知字段或字段类型错误会明确报错，并阻止新工具启动，不会静默使用默认配置。`hideToolKeybinding` 已随收起动作移除；旧配置若保留该字段会被当作未知配置项，需要删除。
 
 修改后在 Tern 命令面板执行 **Reload plugins**。Tern 用户 `keybinds` 可以绑定动作 `plugin.kiku.create_worktree`；用户设置优先于插件快捷键。如果插件快捷键与 Tern 内置键位冲突，Tern 会忽略该绑定，命令面板入口仍可使用。macOS 的 `cmd+alt+w` 已用于关闭标签页。
 
@@ -247,6 +248,7 @@ plugin.toml              # 插件清单（窗口与宿主入口）
 window.luau              # 原生创建／管理流程、异步 Git 操作及工作树标签页绑定
 host.luau                # 宿主 spawn 钩子：静默记录工具 shell PID（排障用）
 lib/config.luau          # 配置字段与默认值
+lib/features.luau        # 功能开关（当前关闭 Agent 侧栏，实现保留）
 lib/executables.luau     # 本机外部程序解析、探测和功能门控
 lib/tools.luau           # 固定 tab/启动目录实例、pane 归属与两类工具 PiP/停放管理
 lib/tool_identity.luau   # 工具记录、私有启动交接目录与 pane 归属的持久化
