@@ -212,7 +212,7 @@ return function(bar, view, tools, tern, eq, truth)
     eq(count("unpark"), 0, "previously parked now visible is not unparked again")
     eq(count("focus"), 1, "previously parked now visible is focused")
 
-    -- Native unpark fallback for unmanaged parked panes; no rollback after focus error.
+    -- Native unpark fallback for unmanaged and managed-without-landing panes.
     cx = setup({ panes = {
         { pane = 1, kind = "terminal", tab = 100 },
         { pane = 2, kind = "terminal", parked = true },
@@ -229,7 +229,7 @@ return function(bar, view, tools, tern, eq, truth)
         eq(pane, 2, "restoreSelected receives selected pane")
         return state.restoreResult, "restore detail"
     end
-    for _, result in ipairs({ "restored", "failed" }) do
+    for _, result in ipairs({ "restored", "failed", "fallback", "unmanaged" }) do
         cx = setup({ panes = {
             { pane = 1, kind = "terminal", tab = 100 },
             { pane = 2, kind = "terminal", parked = true },
@@ -238,9 +238,34 @@ return function(bar, view, tools, tern, eq, truth)
         bar.open(cx)
         clearCalls()
         select(cx, 2)
-        eq(count("unpark"), 0, result .. " restore does not native unpark")
+        if result == "restored" or result == "failed" then
+            eq(count("unpark"), 0, result .. " restore does not native unpark")
+        else
+            eq(count("unpark"), 1, result .. " uses native fallback")
+        end
     end
-    eq(restoreCalls, 2, "managed restore tri-state called directly")
+    eq(restoreCalls, 4, "managed restore status dispatch")
+
+    cx = setup({ panes = {
+        { pane = 1, kind = "terminal", tab = 100 },
+        { pane = 2, kind = "terminal", parked = true, exited = 7 },
+    }, hosts = { { id = "local", kind = "local", current = true, panes = { 1, 2 } } } })
+    bar.open(cx)
+    clearCalls()
+    local callsBeforeExited = restoreCalls
+    select(cx, 2)
+    eq(restoreCalls, callsBeforeExited, "exited parked pane bypasses managed restore")
+    eq(count("unpark"), 1, "exited pane uses native unpark directly")
+
+    cx = setup({ panes = {
+        { pane = 1, kind = "terminal", tab = 100 },
+        { pane = 2, kind = "terminal", parked = true },
+    }, hosts = { { id = "local", kind = "local", current = true, panes = { 1, 2 } } } })
+    state.restoreResult = "failed"
+    bar.open(cx)
+    clearCalls()
+    select(cx, 2)
+    eq(count("unpark"), 0, "failed managed restore does not unpark")
     state.restoreResult = "unmanaged"
     cx = setup({ panes = {
         { pane = 1, kind = "terminal", tab = 100 },

@@ -147,14 +147,14 @@ local function navigate(cx, item)
     end
 
     if target.pane.parked == true then
-        if item.hostKind == "local" then
+        if item.hostKind == "local" and target.pane.exited == nil then
             local restoreOk, status, restoreError = pcall(tools.restoreSelected, cx, item.pane)
             if not restoreOk then
                 fail(cx, "无法恢复工具", status)
                 return
             end
             if status == "restored" or status == "failed" then return end
-            if status ~= "unmanaged" then
+            if status ~= "unmanaged" and status ~= "fallback" then
                 fail(cx, "无法恢复工具", restoreError or "工具恢复状态未知。")
                 return
             end

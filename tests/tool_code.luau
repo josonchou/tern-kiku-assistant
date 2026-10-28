@@ -309,9 +309,11 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         setup()
         local scratch=openScratch()[1]
         cx.layout:park(scratch.pane)
-        state.currentSession=10
+        local currentHost=cx.hosts.current
+        cx.hosts.current=function() return {id=8,kind="local"} end
         local nextPaneBefore=state.nextPane
         local status,reason=tools.restoreSelected(cx,scratch.pane)
+        cx.hosts.current=currentHost
         eq(status,"failed")
         eq(reason,"工具身份未确认；未恢复或移动任何工具。")
         eq(cx.session:pane(scratch.pane).parked,true)
@@ -340,6 +342,106 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(cx.session:pane(2).parked==true,false)
         eq(cx.session:pane(1)~=nil,true)
         eq(cx.session:pane(2)~=nil,true)
+
+    elseif selectedCase=="bar_restore_cross_session_switches_first" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.currentSession=10
+        local switches=0
+        cx.sessions.switch=function(_,id)
+            eq(id,9)
+            eq(cx.session:pane(scratch.pane).parked,true)
+            switches+=1
+            state.currentSession=id
+            return true
+        end
+        eq(tools.restoreSelected(cx,scratch.pane),"restored")
+        eq(switches,1)
+        eq(state.currentSession,9)
+        eq(cx.session:pane(scratch.pane).tab,11)
+        eq(state.samples,0)
+
+    elseif selectedCase=="bar_restore_session_switch_failure_stops" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.currentSession=10
+        cx.sessions.switch=function() return true end
+        eq(tools.restoreSelected(cx,scratch.pane),"failed")
+        eq(state.currentSession,10)
+        eq(cx.session:pane(scratch.pane).parked,true)
+        eq(state.samples,0)
+
+    elseif selectedCase=="bar_restore_no_landing_falls_back" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.tabs={}
+        eq(tools.restoreSelected(cx,scratch.pane),"fallback")
+        eq(cx.session:pane(scratch.pane).parked,true)
+        state.tabs={{id=11,session=9}}
+        state.panes[1].floating=true
+        state.panes[2].floating=true
+        eq(tools.restoreSelected(cx,scratch.pane),"fallback")
+        eq(cx.session:pane(scratch.pane).parked,true)
+        eq(state.nextPane,31)
+        eq(state.samples,0)
+
+    elseif selectedCase=="bar_restore_exited_falls_back" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.panes[scratch.pane].exited=7
+        eq(tools.restoreSelected(cx,scratch.pane),"fallback")
+        eq(cx.session:pane(scratch.pane).parked,true)
+        eq(cx.session:pane(scratch.pane).exited,7)
+        eq(#state.runCallbacks,0)
+        eq(state.samples,0)
+
+    elseif selectedCase=="bar_restore_float_failure_commits_actual_destination"
+        or selectedCase=="bar_restore_float_failure_rolls_back_unmoved_owner" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.tabs={{id=12,session=9},{id=13,session=9}}
+        state.panes[1].tab=12
+        state.panes[2].tab=13
+        state.layouts[12]={tab=12,root={pane=1},floats={},focus=1}
+        state.layouts[13]={tab=13,root={pane=2},floats={},focus=2}
+        state.focus=1
+        local moved=selectedCase=="bar_restore_float_failure_commits_actual_destination"
+        local saves=0
+        local save=state.identity.save
+        state.identity.save=function(record) saves+=1; return save(record) end
+        local float=cx.layout.float
+        cx.layout.float=function(_,id)
+            if not moved then cx.layout:move_to_tab(id,13,{focus=false}) end
+            return false,"float rejected"
+        end
+        local status,reason=tools.restoreSelected(cx,scratch.pane)
+        cx.layout.float=float
+        state.identity.save=save
+        eq(status,"failed")
+        eq(reason,"float rejected")
+        eq(saves,moved and 1 or 0)
+        local expectedTab=11
+        if moved then expectedTab=12 end
+        eq(state.identity.records()[1].originTab,expectedTab)
+        eq(cx.session:pane(scratch.pane).parked,false)
+        eq(cx.session:pane(scratch.pane).tab,moved and 12 or 13)
+        -- Restore the original tab only in the fixture to probe the ownership index
+        -- through the public open command; production must not roll back layout.
+        if not moved then
+            table.insert(state.tabs,{id=11,session=9})
+            state.panes[1].tab=11
+            state.layouts[11]={tab=11,root={pane=1},floats={},focus=1}
+        end
+        state.focus=1
+        state.commands.open_terminal.run(cx)
+        eq(#toolPanes(),1)
+        eq(cx.session:pane(scratch.pane).tab,expectedTab)
+        eq(state.samples,0)
 
     elseif selectedCase=="parked_restore_returns_origin_tab" then
         setup()
