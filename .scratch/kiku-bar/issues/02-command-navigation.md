@@ -1,6 +1,6 @@
 # 02 命令、选择器与导航
 
-Status: ready-for-agent
+Status: claimed
 Type: task
 Blocked by: 01
 Spec: ../spec.md
@@ -60,3 +60,11 @@ tern.command({
 ## 实施
 
 先读取 `tdd` 与 `../spec.md`。fake `cx` 记录调用顺序，断言无副作用路径。
+
+## Result
+
+- `lib/bar.luau` 导出 `M.register(config, configError)` 与 `M.open(cx)`。注册命令 `kiku_bar`（标题“Kiku：快速切换工作窗格”、分组“Kiku 助手”），默认键 `ctrl+cmd+k`；空配置键不绑定快捷键，配置错误只提示并不打开 picker。
+- Picker 打开时一次采集 hosts、sessions、tabs、panes、agents 与焦点，使用 `bar_view.build` 生成快照；空列表提示后复位，不调用 `pick`。重复打开保持单飞。确认回调使用 `nextCx`，所有确认、取消、异常、picker 错误及空候选出口复位。
+- 选择时按 pane ID 重读 panes、hosts、tabs、sessions、当前 host 与焦点；依次拒绝窗格关闭、主机归属变化／歧义、远程断连、普通项变停放。未停放项按 host → session → focus 操作；已停放项先切 host，本机交由 `restoreSelected` 的 `restored`／`failed`／`unmanaged` 三态分派，远程及未受管项使用原生 `unpark`，只在焦点未到目标时补一次 focus。部分失败只报告，不回滚已完成操作。
+- 验证通过：`python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau`（61 checks）；`python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau`（48 checks）；`python3 tests/code_validation.py --luau /opt/homebrew/bin/luau`（49 cases，输出各 case checks）；`python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau`（133 checks）。
+- 跨 host 行为仅按 SDK 契约由 fake SDK 验证；未做远程实机验证。
