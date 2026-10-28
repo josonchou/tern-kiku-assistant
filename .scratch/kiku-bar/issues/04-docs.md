@@ -1,6 +1,6 @@
 # 04 使用文档
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 02, 03
 Spec: ../spec.md
@@ -25,3 +25,9 @@ Spec: ../spec.md
 - README 与命令、默认键、配置项、排序、恢复行为一致；不改动其他既有说明。
 - 设计记录的已确认决定保持原文，只更新状态与实施信息。
 - 无代码改动；`git diff` 只含上述两份文档。
+
+## Result
+
+- README 新增“Kiku Bar 快速切换”，说明入口、默认键与配置、候选范围／搜索／排序、取消与单飞、导航和恢复行为及限制。
+- `docs/design.md` 将 Kiku Bar 标题更新为“已实现”，在节末记录实现文件、`barKeybinding` 和未验证项；已确认决定保持原文。
+- 已核对命令标题与 `barKeybinding` 默认值对应 `lib/bar.luau`、`lib/config.luau`；执行 `git diff --check` 通过，状态与差异范围仅含本 ticket、`README.md`、`docs/design.md`。`git merge feat/kiku-bar --no-edit` 显示 Already up to date。
