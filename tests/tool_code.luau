@@ -221,6 +221,126 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(scratch.pane),nil)
 
+    elseif selectedCase=="bar_restore_managed_tool_returns_origin_tab" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.tabs={{id=11,session=9},{id=12,session=9}}
+        state.addPane(3,{cwd="/work/project",tab=12})
+        state.layouts[12]={tab=12,root={pane=3},floats={},focus=3}
+        state.focus=3
+        local nextPaneBefore=state.nextPane
+        local status,reason=tools.restoreSelected(cx,scratch.pane)
+        eq(status,"restored")
+        eq(reason,nil)
+        eq(cx.session:pane(scratch.pane).tab,11)
+        eq(cx.session:pane(scratch.pane).floating,true)
+        eq(cx.session:pane(scratch.pane).parked,false)
+        eq(state.nextPane,nextPaneBefore)
+        eq(state.samples,0)
+        eq(cx.session:pane(1)~=nil,true)
+        eq(cx.session:pane(2)~=nil,true)
+
+    elseif selectedCase=="bar_restore_orphan_reassigns_tab" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.tabs={{id=12,session=9}}
+        state.panes[1].tab=12
+        state.panes[2].tab=12
+        state.layouts[12]={tab=12,root={split="right",[1]={pane=1},[2]={pane=2}},floats={},focus=1}
+        state.focus=1
+        local nextPaneBefore=state.nextPane
+        local status,reason=tools.restoreSelected(cx,scratch.pane)
+        eq(status,"restored")
+        eq(reason,nil)
+        eq(cx.session:pane(scratch.pane).tab,12)
+        eq(cx.session:pane(scratch.pane).floating,true)
+        eq(cx.session:focused(),scratch.pane)
+        eq(state.nextPane,nextPaneBefore)
+        state.focus=2
+        state.commands.open_terminal.run(cx)
+        eq(#toolPanes(),1)
+        eq(toolPanes()[1].pane,scratch.pane)
+        eq(cx.session:pane(1).parked==true,false)
+        eq(cx.session:pane(2).parked==true,false)
+
+    elseif selectedCase=="bar_restore_conflict_stops_without_switching" then
+        setup()
+        local original=openScratch()[1]
+        cx.layout:park(original.pane)
+        state.tabs={{id=12,session=9}}
+        state.panes[1].tab=12
+        state.panes[2].tab=12
+        state.layouts[12]={tab=12,root={split="right",[1]={pane=1},[2]={pane=2}},floats={},focus=1}
+        state.focus=1
+        local existing=openScratch()[1]
+        state.tick()
+        local existingFloating=cx.session:pane(existing.pane).floating
+        local focusBefore=state.focus
+        local nextPaneBefore=state.nextPane
+        local status,reason=tools.restoreSelected(cx,original.pane)
+        eq(status,"failed")
+        eq(reason,"该归属已有同类工具")
+        eq(cx.session:pane(original.pane).parked,true)
+        eq(cx.session:pane(existing.pane).floating,existingFloating)
+        eq(state.focus,focusBefore)
+        eq(state.nextPane,nextPaneBefore)
+        eq(cx.session:pane(1).parked==true,false)
+        eq(cx.session:pane(2).parked==true,false)
+        eq(cx.session:pane(1)~=nil,true)
+        eq(cx.session:pane(2)~=nil,true)
+
+    elseif selectedCase=="bar_restore_unmanaged_pane_reports_unmanaged" then
+        setup()
+        state.addPane(3,{cwd="/work/project",tab=11,parked=true})
+        local nextPaneBefore=state.nextPane
+        local status,reason=tools.restoreSelected(cx,3)
+        eq(status,"unmanaged")
+        eq(reason,nil)
+        eq(state.nextPane,nextPaneBefore)
+        eq(cx.session:pane(3).parked,true)
+        eq(#state.toasts,0)
+        eq(state.samples,0)
+        eq(cx.session:pane(1)~=nil,true)
+        eq(cx.session:pane(2)~=nil,true)
+
+    elseif selectedCase=="bar_restore_identity_change_preserves_site" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        state.currentSession=10
+        local nextPaneBefore=state.nextPane
+        local status,reason=tools.restoreSelected(cx,scratch.pane)
+        eq(status,"failed")
+        eq(reason,"工具身份未确认；未恢复或移动任何工具。")
+        eq(cx.session:pane(scratch.pane).parked,true)
+        eq(#state.toasts,1)
+        eq(state.samples,0)
+        eq(state.nextPane,nextPaneBefore)
+        eq(cx.session:pane(1)~=nil,true)
+        eq(cx.session:pane(2)~=nil,true)
+
+    elseif selectedCase=="bar_restore_partial_failure_keeps_pane" then
+        setup()
+        local scratch=openScratch()[1]
+        cx.layout:park(scratch.pane)
+        local float=cx.layout.float
+        cx.layout.float=function() return false,"float rejected" end
+        local nextPaneBefore=state.nextPane
+        local status,reason=tools.restoreSelected(cx,scratch.pane)
+        cx.layout.float=float
+        eq(status,"failed")
+        eq(reason,"float rejected")
+        eq(cx.session:pane(scratch.pane).parked,false)
+        eq(cx.session:pane(scratch.pane).floating,false)
+        eq(cx.session:pane(scratch.pane)~=nil,true)
+        eq(state.samples,0)
+        eq(state.nextPane,nextPaneBefore)
+        eq(cx.session:pane(2).parked==true,false)
+        eq(cx.session:pane(1)~=nil,true)
+        eq(cx.session:pane(2)~=nil,true)
+
     elseif selectedCase=="parked_restore_returns_origin_tab" then
         setup()
         local scratch=openScratch()[1]
