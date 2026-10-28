@@ -13,7 +13,7 @@ Status: resolved
 1. 新命令 `plugin.kiku.kiku_bar`，标题“Kiku：快速切换工作窗格”，默认键 `ctrl+cmd+k`（配置项 `barKeybinding`，空字符串表示不绑定键、只用命令面板），不依赖 Git、lazygit 或 `realpath`。
 2. 打开时一次性采集当前窗口：`hosts`、`sessions`、`tabs`、`panes`、`agents`。每个工作窗格一条（排除 Carly 与 Kiku 侧栏自身）；包含已停放与已退出但仍存在的窗格；不覆盖其他 Tern 窗口。
 3. 只列出本机与 `state == "connected"` 远程 host 的窗格；未连接 host 的窗格不出现，也不尝试连接。
-4. `label` 包含标题、类型／程序、host、session、tab 名并参与原生过滤；`detail` 显示状态与目录；停放项用 host 归属并写明“已停放”，不编造原 session／tab；空标题用类型＋窗格编号；label 冲突时两项都追加窗格编号。
+4. `label` 单行组合 panel 标题、tab 标题、Git 分支与 cwd basename，按需补充 host 与 `parked`，超出原生宽度时按原生规则整体省略；空标题用类型／程序＋窗格编号回退。`detail` 按 `状态 · session name` 展示，状态在前、session 在后，超长随行尾省略；session 不再参与原生过滤。停放项不编造原 session／tab；完全重复的 label 按展示顺序追加消歧序号。
 5. 排序：需要输入的 Agent → 明确报错的 Agent → 其他 Agent → 普通窗格；同级按 current host → current session → tab 位置 → pane id。
 6. “明确报错”只取 `PaneInfo.error` 或 `AgentBlock.delivery_error` 非空。`exited` 只显示“已退出”，不算失败；`idle` 不显示“完成”；未知不伪装为空闲。
 7. 确认选择时重新采集并核验：窗格仍存在、host 归属未变、远程仍连接；普通目标只聚焦，停放目标按 ticket 03 的受管工具恢复或原生恢复处理。
@@ -67,3 +67,11 @@ Status: resolved
 ## Comments
 
 - 2026-10-28 默认键位调整：真实 Tern 日志显示 `ctrl+cmd+k` 被默认层 `switch_session` 占用，插件绑定被丢弃（`plugin bind left out`），动作因此在 Settings › Keyboard 不可见。用户要求默认键不与原生冲突；默认改为 `ctrl+alt+k`，隔离 GUI 实测可绑定。详见 `docs/design.md` 的“默认键位调整（2026-10-28）”。
+
+- 2026-10-28 视觉与国际化：命令标题 `Kiku: Jump to Pane`；选择器窗口居中；条目单行 `tab · ▸ panel · ○ session · ⎇ branch`，状态固定右侧，选中改卡片底色、隐藏对钩；分支通过 `cx.git:repo` 异步收集（300 ms 上限）。验证见 `docs/verification.md`。
+
+- 2026-10-28 原型确认后的实施选择：隔离实测确认原生 picker 只有两个纯文本槽，且不支持 `::first-line`／`:has`；用户明确选择“保留原生，接受兼容版”。当前实现改为 panel 标题第一行、tab／分支／目录末段／session 合并辅助行，统一字号与主题色，状态固定右侧并隐藏 unknown；hover 沿用 sidebar 激活态，原生选中项为中性底色，不画整圈描边。完整 HTML 的独立文本层级与逐项标题状态色不在兼容版中提供。详见 `docs/design.md` 与 `docs/verification.md`。
+
+- 2026-10-28 曾实施的单行自定义样式：用户查看 `style-native.png` 与 `style-native-narrow.png` 后曾授权实施。label 单行省略；detail 合并状态与 session；来源 current 灰底独立于导航选中；hover 暖底、2px 左内条、6px 圆角。**其中样式部分已按用户后续要求撤回，字段与排序部分保留**，见下条。
+
+- 2026-10-28 恢复官方样式：用户要求撤回 `cx:pick` 的 CSS 覆盖。删除 `lib/style.luau` 的 `M.kikuBar` 与 `window.luau` 的 `tern.css("kiku-bar", …)` 注册，入口图标回到原生 `list`；只保留 label／detail 字段组装及既有排序、导航、恢复逻辑。选择器的外观、尺寸、位置与亮／暗主题均由 Tern 决定，也不再连带影响其他插件。验证见 `docs/verification.md`。

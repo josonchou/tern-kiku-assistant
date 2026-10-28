@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiku Bar — 单行条目原型</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #101114;
+    --panel: #17181d;
+    --line: rgba(255,255,255,.08);
+    --line-strong: rgba(255,255,255,.14);
+    --t1: #ededf0;
+    --t2: #b9bac2;
+    --t3: #86878f;
+    --t4: #5d5e66;
+    --accent: #8f7bff;
+    --accent-soft: rgba(143,123,255,.15);
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", sans-serif;
+    --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 48px 28px 80px; color: var(--t1); font-family: var(--sans);
+    background: radial-gradient(1100px 560px at 50% -10%, #1b1c22 0%, transparent 60%), var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
+  .lead { font-size: 12.5px; color: var(--t3); line-height: 1.7; margin: 0 0 26px; }
+
+  .bar {
+    width: 680px; max-width: 100%; margin: 0 auto; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    box-shadow: 0 28px 64px -28px rgba(0,0,0,.65), 0 2px 12px rgba(0,0,0,.28);
+  }
+  .bar-head { display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .bar-head .lens { width: 16px; height: 16px; color: var(--t3); flex: none; }
+  .bar-head .q { flex: 1; font-size: 14px; color: var(--t3); }
+  .kbd { font-family: var(--mono); font-size: 10px; color: var(--t3); border: 1px solid var(--line-strong); border-radius: 5px; padding: 2px 6px; }
+  .list { padding: 6px; }
+  .bar-foot { display: flex; align-items: center; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 11px; color: var(--t3); }
+  .spacer { flex: 1; }
+
+  .row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 26px 1fr;
+    gap: 10px;
+    align-items: center;
+    height: 44px;
+    padding: 0 0.9em 0 10px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+  }
+  .row + .row { margin-top: 2px; }
+  .row:hover { background: rgba(255,255,255,.035); }
+  .row.selected { background: var(--accent-soft); border-color: rgba(143,123,255,.32); }
+
+  .tile {
+    width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+    background: rgba(255,255,255,.05); border: 1px solid var(--line); color: var(--t3);
+  }
+  .tile svg { width: 14px; height: 14px; }
+  .row.selected .tile { color: #cdc4ff; border-color: rgba(143,123,255,.34); background: rgba(143,123,255,.12); }
+
+  .text {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--t1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-right: 7.5em; /* reserved for the status column */
+  }
+  .text .g { color: var(--t4); font-family: var(--mono); font-size: .92em; }
+  .text .sep { color: var(--t4); padding: 0 .35em; }
+
+  .status {
+    position: absolute;
+    right: 0.95em;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--t3);
+    white-space: nowrap;
+  }
+  .status.waiting { color: #f0b45f; }
+  .status.working { color: #9d8cff; }
+  .status.error   { color: #ef7a7a; }
+  .status.exited  { color: #74757d; }
+  .status.unknown { color: var(--t4); }
+
+  .notes { font-size: 11.5px; color: var(--t4); line-height: 1.75; margin: 18px 2px 0; }
+  .notes b { color: var(--t3); }
+  .notes code { font-family: var(--mono); font-size: .95em; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Kiku Bar — 单行条目原型</h1>
+  <p class="lead">
+    一行放全部内容：tab 标题 + panel 标题 + session + 分支，用字符图标区分每段；状态固定在行尾右侧，选中态只用卡片底色。
+  </p>
+
+  <div class="bar">
+    <div class="bar-head">
+      <svg class="lens" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.4 13.4"/></svg>
+      <div class="q">Search panes and agents</div>
+      <span class="kbd">esc</span>
+    </div>
+    <div class="list">
+      <div class="row selected">
+        <div class="tile"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2.2"/><path d="M4.4 6.2 6.4 8l-2 1.8M8.2 9.8h3.2"/></svg></div>
+        <div class="text">douyu-web<span class="sep">·</span><span class="g">▤</span> douyu-web: done<span class="sep">·</span><span class="g">◫</span> 斗鱼主站开发<span class="sep">·</span><span class="g">⎇</span> hotfix/pk_rules</div>
+        <div class="status waiting">waiting</div>
+      </div>
+
+      <div class="row">
+        <div class="tile"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2.2"/><path d="M4.4 6.2 6.4 8l-2 1.8M8.2 9.8h3.2"/></svg></div>
+        <div class="text">DouyuHarmony<span class="sep">·</span><span class="g">▤</span> DouyuHarmony: ready<span class="sep">·</span><span class="g">◫</span> 斗鱼鸿蒙<span class="sep">·</span><span class="g">⎇</span> feature-7-5-0-fix-danmu</div>
+        <div class="status working">working</div>
+      </div>
+
+      <div class="row">
+        <div class="tile"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2.2"/><path d="M4.4 6.2 6.4 8l-2 1.8M8.2 9.8h3.2"/></svg></div>
+        <div class="text">omp 配置调整<span class="sep">·</span><span class="g">▤</span> omp<span class="sep">·</span><span class="g">◫</span> OMP 工作流插件开发<span class="sep">·</span><span class="g">⎇</span> main</div>
+        <div class="status unknown">unknown</div>
+      </div>
+
+      <div class="row">
+        <div class="tile"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2.2"/><path d="M4.4 6.2 6.4 8l-2 1.8M8.2 9.8h3.2"/></svg></div>
+        <div class="text">plutus-share<span class="sep">·</span><span class="g">◫</span> 斗鱼 ERP<span class="sep">·</span><span class="g">⎇</span> feature/new_bank_channel</div>
+        <div class="status error">error</div>
+      </div>
+
+      <div class="row">
+        <div class="tile"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2.2"/><path d="M4.4 6.2 6.4 8l-2 1.8M8.2 9.8h3.2"/></svg></div>
+        <div class="text">dy-concept<span class="sep">·</span><span class="g">◫</span> 斗鱼 ERP</div>
+        <div class="status exited">exited</div>
+      </div>
+
+      <div class="row">
+        <div class="tile"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2.2"/><path d="M4.4 6.2 6.4 8l-2 1.8M8.2 9.8h3.2"/></svg></div>
+        <div class="text">kiku-skills<span class="sep">·</span><span class="g">◫</span> OMP 工作流插件开发<span class="sep">·</span><span class="g">⎇</span> main</div>
+        <div class="status"></div>
+      </div>
+    </div>
+    <div class="bar-foot">
+      <span>↑ ↓ choose</span><span>↵ jump</span><span class="spacer"></span><span>esc cancel</span>
+    </div>
+  </div>
+
+  <p class="notes">
+    <b>状态列</b>：固定在右侧，`waiting/working/error/exited/unknown` 保留，空闲不显示；文字颜色按状态，但标题本身不会按状态变色（原生限制）。<br>
+    <b>字符图标</b>：`▤` panel、`◫` session、`⎇` 分支、`⏸` 停放、`⌂` 主机（多主机或未知主机时）。若你的终端字体缺字，我换成备选符号。<br>
+    <b>搜索</b>：整行都在第一层，所以 tab / panel / session / 分支 都可搜；路径不再展示。
+  </p>
+</div>
+</body>
+</html>

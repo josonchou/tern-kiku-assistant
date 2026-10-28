@@ -6,7 +6,9 @@ end
 
 local function basename(value)
     if not nonempty(value) then return "" end
-    return value:match("([^/]+)$") or value
+    local trimmed = value:gsub("/+$", "")
+    if trimmed == "" then return "/" end
+    return trimmed:match("([^/]+)$") or trimmed
 end
 
 local function indexById(rows)
@@ -35,34 +37,41 @@ local function paneHost(hosts, paneId)
     return nil
 end
 
+--- Types come from identifiers Tern already uses (program names, pane kinds), so
+--- rows stay language-neutral and the icon carries the visual cue.
 local function kindLabel(pane, agent)
     if agent then
         local command = basename(agent.command)
-        if command ~= "" then return "Agent · " .. command end
-        return "Agent"
+        return command ~= "" and command or "agent"
     end
     if pane.kind == "terminal" or pane.kind == "agent" then
         local program = basename(pane.program)
-        return program ~= "" and program or "终端"
+        return program ~= "" and program or "terminal"
     end
     if nonempty(pane.kind) then return pane.kind end
-    return "面板"
+    return "panel"
 end
+
+--- Known runtime states remain visible; missing facts do not imply idle.
+--- Waiting outranks a recorded error.
+local STATUS_TEXT = {
+    waiting_input = "waiting", working = "working", idle = "idle", exited = "exited",
+}
 
 local function statusOf(pane, agent)
     if agent then
-        local statuses = {
-            waiting_input = "等待输入", working = "工作中", idle = "空闲", exited = "已退出",
-        }
-        return statuses[agent.state] or "状态未知"
+        if agent.state == "waiting_input" then return STATUS_TEXT.waiting_input end
+        if nonempty(pane.error) or nonempty(agent.delivery_error) then return "error" end
+        return STATUS_TEXT[agent.state] or ""
     end
     if pane.kind == "terminal" or pane.kind == "agent" then
-        if pane.exited ~= nil then return "已退出" end
-        if pane.busy == true or pane.running ~= nil then return "运行中" end
-        if pane.busy == false or pane.at_prompt == true then return "空闲" end
-        return "状态未知"
+        if pane.exited ~= nil then return STATUS_TEXT.exited end
+        if nonempty(pane.error) then return "error" end
+        if pane.busy == true or pane.running ~= nil then return STATUS_TEXT.working end
+        if pane.busy == false or pane.at_prompt == true then return STATUS_TEXT.idle end
+        return ""
     end
-    return "面板"
+    return ""
 end
 
 local function paneIcon(pane, agent)
@@ -87,44 +96,22 @@ local function itemFor(pane, opts, tabs, sessions, agents)
     local host = paneHost(opts.hosts, paneId)
     if host and host.kind ~= "local" and host.state ~= "connected" then return nil end
 
-    local tabId = pane.parked == true and nil or pane.tab
+    local tabId = pane.tab
+    if pane.parked == true then tabId = nil end
     local tab = tabId ~= nil and tabs[tabId] or nil
     local sessionId = tab and tab.session or nil
     local session = sessionId ~= nil and sessions[sessionId] or nil
     local agent = agents[paneId]
-    local kind = kindLabel(pane, agent)
-    local title = nonempty(pane.title) and pane.title or (kind .. " #" .. tostring(paneId or "?"))
-    local hostName = host and (host.name or host.id) or "未知主机"
-    local third
-    if pane.parked == true then
-        third = tostring(hostName) .. "／已停放"
-    else
-        local sessionName = session and nonempty(session.name) and session.name or "未知会话"
-        local tabName
-        if tab then
-            if nonempty(tab.name) then tabName = tab.name
-            elseif nonempty(tab.title) then tabName = tab.title
-            elseif tab.position ~= nil then tabName = "#" .. tostring(tab.position)
-            else tabName = "未知标签页" end
-        else
-            tabName = "未知标签页"
-        end
-        third = tostring(hostName) .. "／" .. sessionName .. "／" .. tabName
-    end
-
-    local status = statusOf(pane, agent)
-    local detail = status
-    if nonempty(pane.cwd) then detail ..= " · " .. pane.cwd end
-    if pane.parked == true then detail ..= " · 已停放" end
+    local tabTitle = tab and (nonempty(tab.name) and tab.name or (nonempty(tab.title) and tab.title)) or nil
+    local panelTitle = nonempty(pane.title) and pane.title or nil
+    local title = panelTitle or (kindLabel(pane, agent) .. " #" .. tostring(paneId or "?"))
     local priority = 4
     if agent then
         priority = 3
-        if (agent.state == "waiting_input") then priority = 1
+        if agent.state == "waiting_input" then priority = 1
         elseif nonempty(pane.error) or nonempty(agent.delivery_error) then priority = 2 end
     end
     return {
-        label = title .. " · " .. kind .. " · " .. third,
-        detail = detail,
         icon = paneIcon(pane, agent),
         current = opts.focusedPane ~= nil and opts.focusedPane == paneId,
         pane = paneId,
@@ -135,10 +122,29 @@ local function itemFor(pane, opts, tabs, sessions, agents)
         parked = pane.parked == true,
         priority = priority,
         agent = agent ~= nil,
+        _title = title,
+        _tabTitle = tabTitle,
+        _host = host and tostring(host.name or host.id) or nil,
+        _session = session and nonempty(session.name) and session.name or nil,
+        _branch = nonempty(pane.cwd) and opts.branches and opts.branches[pane.cwd] or nil,
+        _cwd = basename(pane.cwd),
         _hostCurrent = host ~= nil and host.current == true,
         _sessionCurrent = session ~= nil and session.current == true,
         _tabPosition = tab and tonumber(tab.position) or math.huge,
     }
+end
+
+--- Native filtering searches only label; session and status belong in detail.
+local function labelFor(item, hostCount)
+    local parts = { item._title }
+    if nonempty(item._tabTitle) then parts[#parts + 1] = item._tabTitle end
+    if nonempty(item._branch) then parts[#parts + 1] = "⎇ " .. item._branch end
+    if nonempty(item._cwd) then parts[#parts + 1] = item._cwd end
+    if item.parked then parts[#parts + 1] = "parked" end
+    if hostCount > 1 or (hostCount > 0 and item.hostId == nil) then
+        parts[#parts + 1] = item._host or "unknown host"
+    end
+    return table.concat(parts, " · ")
 end
 
 function M.build(opts)
@@ -153,15 +159,32 @@ function M.build(opts)
     if type(opts.panes) == "table" then
         for _, pane in ipairs(opts.panes) do
             local item = itemFor(pane, opts, tabs, sessions, agents)
-            if item then out[#out + 1] = item end
+            if item then
+                item._status = statusOf(pane, agents[item.pane])
+                out[#out + 1] = item
+            end
         end
     end
 
-    local counts = {}
-    for _, item in ipairs(out) do counts[item.label] = (counts[item.label] or 0) + 1 end
-    for _, item in ipairs(out) do
-        if counts[item.label] > 1 then item.label ..= " · #" .. tostring(item.pane or "?") end
+    -- Count reachable hosts, not only hosts that produced a row: an ambiguous
+    -- pane may be the only member of a second host.
+    local hostCount = 0
+    for _, host in ipairs(opts.hosts or {}) do
+        if host.kind == "local" or host.state == "connected" then hostCount += 1 end
     end
+
+    for _, item in ipairs(out) do
+        item.detail = item._status
+        if nonempty(item._session) then
+            if item.detail ~= "" then
+                item.detail ..= " · " .. item._session
+            else
+                item.detail = item._session
+            end
+        end
+        item._label = labelFor(item, hostCount)
+    end
+
     table.sort(out, function(a, b)
         if a.priority ~= b.priority then return a.priority < b.priority end
         if a._hostCurrent ~= b._hostCurrent then return a._hostCurrent end
@@ -171,7 +194,19 @@ function M.build(opts)
         if type(a.pane) == "number" and type(b.pane) == "number" then return a.pane < b.pane end
         return tostring(a.pane or "") < tostring(b.pane or "")
     end)
+
+    local totals, seen = {}, {}
+    for _, item in ipairs(out) do totals[item._label] = (totals[item._label] or 0) + 1 end
     for _, item in ipairs(out) do
+        local label = item._label
+        if totals[label] > 1 then
+            seen[label] = (seen[label] or 0) + 1
+            label = label .. " · #" .. tostring(seen[label])
+        end
+        item.label = label
+        item._title, item._tabTitle, item._host = nil, nil, nil
+        item._session, item._branch, item._cwd = nil, nil, nil
+        item._label, item._status = nil, nil
         item._hostCurrent, item._sessionCurrent, item._tabPosition = nil, nil, nil
     end
     return out

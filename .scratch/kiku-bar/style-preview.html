@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiku Bar · 单行原型</title>
+  <!-- 独立视觉原型：用户已允许 cx:pick 例外，仅调整此稿。沿用配色与布局，只使用原生 label/detail 结构；不连接 Tern，不修改插件。 -->
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #18151c;
+      --panel: #26212b;
+      --line: #3b3342;
+      --t1: #f1eaf2;
+      --t3: #bfb2c8;
+      --t4: #b0a1b9;
+      --accent: #edb46e;
+      --active: #37333d;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", sans-serif;
+      --mono: "SF Mono", ui-monospace, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 44px 32px 36px;
+      background: var(--bg);
+      color: var(--t1);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    button, label { -webkit-tap-highlight-color: transparent; }
+    button { cursor: pointer; }
+    svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    ::selection { background: #695242; color: var(--t1); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .page { max-width: 1120px; margin: 0 auto; }
+    .preview-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 26px; }
+    h1 { font-size: 20px; line-height: 1.4; font-weight: 600; letter-spacing: -.02em; margin: 0 0 8px; }
+    .intro { color: var(--t4); font-size: 13px; line-height: 1.6; margin: 0; }
+    .preview-controls { display: flex; flex: none; align-items: center; gap: 18px; color: var(--t3); font-size: 12px; }
+    .hover-control { display: flex; align-items: center; gap: 7px; cursor: pointer; white-space: nowrap; }
+    .hover-control input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+    .width-control { display: flex; gap: 3px; border: 1px solid var(--line); border-radius: 7px; padding: 3px; }
+    .width-control button { padding: 6px 9px; border: 0; border-radius: 4px; color: var(--t4); background: transparent; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .width-control button:hover { color: var(--t1); }
+    .width-control button[aria-pressed="true"] { background: #453b4c; color: var(--t1); }
+    .bar {
+      width: min(1040px, 100%);
+      margin: 0 auto;
+      background: var(--panel);
+      border-radius: 15px;
+      overflow: hidden;
+      box-shadow: 0 20px 52px rgb(0 0 0 / 28%);
+    }
+    .bar[data-width="compact"] { width: min(760px, 100%); }
+    .bar-head { display: flex; align-items: center; gap: 13px; height: 68px; padding: 0 23px; border-bottom: 1px solid var(--line); }
+    .search-icon { width: 19px; height: 19px; color: var(--t4); }
+    .search { flex: 1; min-width: 0; border: 0; outline: none; color: var(--t1); background: transparent; font-size: 16px; caret-color: var(--accent); }
+    .search::placeholder { color: var(--t4); opacity: 1; }
+    .search:focus-visible { outline: none; }
+    .bar-head:focus-within { border-bottom-color: #6d5a48; }
+    kbd { display: inline-flex; justify-content: center; align-items: center; min-width: 24px; height: 23px; padding: 0 6px; border: 1px solid #514658; border-radius: 5px; font: 11px var(--mono); color: var(--t3); }
+    .bar-head kbd { height: 25px; padding: 0 7px; }
+    .list { padding: 9px; max-height: 640px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #5c4f64 transparent; }
+    .list::-webkit-scrollbar { width: 6px; }
+    .list::-webkit-scrollbar-thumb { background: #5c4f64; border-radius: 4px; }
+    .ck-item {
+      position: relative;
+      display: flex;
+      gap: 13px;
+      align-items: start;
+      min-height: 48px;
+      padding: 12px 15px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+    }
+    .ck-item[hidden] { display: none; }
+    .ck-item + .ck-item { margin-top: 3px; }
+    /* Tern 原生选中行自带渐变 ::before；原型只保留暖色 inset 内条。 */
+    .ck-item::before { display: none; }
+    .ck-item[aria-selected="true"] { background-color: rgb(from var(--accent) r g b / 12%); }
+    .ck-item:hover,
+    .list[data-preview-hover="true"]:not(:hover) .ck-item.is-demo-hover {
+      background-color: rgb(from var(--accent) r g b / 12%);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+    .ck-ic { position: relative; z-index: 1; flex: none; width: 19px; height: 19px; margin-top: 2px; color: var(--t4); background: transparent; box-shadow: none; }
+    .ck-ic svg { width: 19px; height: 19px; }
+    .ck-label {
+      position: relative;
+      z-index: 1;
+      display: block;
+      flex: 1;
+      min-width: 0;
+      /* 原生 detail 嵌在 label 内；为右侧文字预留空间，不增加字段元素。 */
+      padding-right: clamp(112px, 44%, 276px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 14px;
+      line-height: 22px;
+      font-weight: 400;
+      color: var(--t1);
+    }
+    .ck-sub { position: absolute; top: 1px; right: 0; width: clamp(96px, 40%, 260px); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 11px/22px var(--mono); color: var(--t3); }
+    /* 原生 current 标记铺成底色，不新增业务状态属性，也不依赖 Tern 不支持的 :has()。 */
+    .tn-pk-check { position: absolute; z-index: 0; inset: 0; margin: 0; border-radius: inherit; background: var(--active); pointer-events: none; }
+    .tn-pk-check svg { display: none; }
+    .ck-item:hover > .tn-pk-check { background: transparent; }
+    .empty { color: var(--t4); padding: 32px 20px; text-align: center; font-size: 14px; }
+    .empty[hidden] { display: none; }
+    .bar-foot { display: flex; align-items: center; gap: 19px; min-height: 45px; padding: 10px 22px; border-top: 1px solid var(--line); color: var(--t4); font-size: 11px; }
+    .key-help { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .key-help kbd { height: 20px; min-width: 20px; padding: 0 4px; font-size: 10px; }
+    .pane-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+    .notes { max-width: 1040px; margin: 22px auto 0; color: var(--t4); font-size: 12px; line-height: 1.8; }
+    .field-map { display: flex; flex-wrap: wrap; column-gap: 24px; row-gap: 4px; margin: 0 0 12px; }
+    .field-map strong { color: var(--t3); font-weight: 500; margin-right: 6px; }
+    code { font: 11px var(--mono); color: var(--t3); }
+    .notes p { margin: 5px 0; }
+    .notes a { color: var(--t3); text-underline-offset: 3px; }
+    .boundary { max-width: 90ch; }
+    .live { min-height: 22px; color: var(--accent); }
+    @media (max-width: 1000px) {
+      body { padding: 30px 22px; }
+      .preview-head { align-items: start; }
+      .preview-controls { gap: 12px; flex-direction: column-reverse; align-items: end; }
+    }
+    @media (max-width: 620px) {
+      body { padding: 22px 12px; }
+      .preview-head { display: block; margin-bottom: 18px; }
+      .preview-controls { margin-top: 16px; flex-direction: row; justify-content: space-between; align-items: center; }
+      .bar-head { height: 56px; padding: 0 14px; gap: 9px; }
+      .search { font-size: 14px; }
+      .list { padding: 6px; max-height: 70vh; }
+      .ck-item { gap: 8px; padding: 11px 8px; }
+      .ck-ic, .ck-ic svg { width: 16px; height: 16px; }
+      .bar-foot { gap: 11px; padding: 9px 13px; }
+      .key-help:last-of-type { display: none; }
+      .field-map { display: block; }
+      .field-map span { display: block; }
+    }
+    @media (prefers-reduced-motion: reduce) { .ck-item { transition: none; } }
+  </style>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-terminal" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m6 7 3 3-3 3m5 0h3"/></symbol>
+      <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></symbol>
+      <symbol id="i-check" viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></symbol>
+    </defs>
+  </svg>
+  <main class="page">
+    <header class="preview-head">
+      <div>
+        <h1>Kiku Bar 单行原型</h1>
+        <p class="intro">label 单行省略；detail 先显示状态，再显示 session。当前窗格灰底，悬停与键盘导航暖底。</p>
+      </div>
+      <div class="preview-controls">
+        <label class="hover-control"><input id="hover-preview" type="checkbox" checked>展示 hover 示例</label>
+        <div class="width-control" role="group" aria-label="原型预览宽度">
+          <button type="button" data-width="compact" aria-pressed="false">760 px</button>
+          <button type="button" data-width="standard" aria-pressed="true">1040 px</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="bar" data-width="standard" aria-label="Kiku Bar 视觉原型" data-ui>
+      <div class="bar-head">
+        <svg class="search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input class="search" id="search" type="text" placeholder="Search panes and agents" aria-label="搜索示例窗格" role="combobox" aria-controls="panes" aria-expanded="true" aria-autocomplete="list" aria-activedescendant="pane-0" autocomplete="off" spellcheck="false">
+        <kbd>esc</kbd>
+      </div>
+      <div class="list ck-list tn-pl-list" id="panes" role="listbox" aria-label="示例工作窗格" data-preview-hover="true"></div>
+      <div class="empty" hidden>No matching panes</div>
+      <footer class="bar-foot">
+        <span class="key-help"><kbd>↑</kbd><kbd>↓</kbd>choose</span>
+        <span class="key-help"><kbd>↵</kbd>preview</span>
+        <span class="key-help"><kbd>esc</kbd>reset</span>
+        <span class="pane-count" id="pane-count"></span>
+      </footer>
+    </section>
+
+    <aside class="notes" aria-label="原型说明">
+      <div class="field-map">
+        <span><strong>label</strong><code>pane.title · tab.title · branch · dir basename</code></span>
+        <span><strong>detail</strong><code>status · session name</code>，unknown 不显示</span>
+      </div>
+      <p>示例数据，仅用于视觉确认。搜索只匹配 label，不匹配 session 或状态；点击或 Enter 仅预览选择，Esc 重置演示。</p>
+      <p class="boundary">右侧状态前置并预留宽度，过长的 session 在尾部省略。detail 仍是一个文本节点，不支持仅靠 CSS 按剩余空间单独隐藏整段 session。</p>
+      <p class="boundary">本页是 HTML 原型，不等于原生截图。Tern 0.9.5 隔离实测：<a href="style-native.png">1040 px 原生结果</a> · <a href="style-native-narrow.png">400 px 原生结果</a>。current 灰底与 hover 暖底、左内条均已观察；未修改正式插件。</p>
+      <p class="live" id="selection-output" aria-live="polite"></p>
+    </aside>
+  </main>
+  <script>
+    const panes = [
+      { title: 'omp 配置调整', tab: 'omp', branch: 'main', dir: '/Users/joson/Workspace/oh-my-pi', session: 'OMP 工作流插件开发', status: 'unknown' },
+      { title: 'tern-kiku-assistant: done', tab: 'tern-kiku-plugin', branch: 'main', dir: '/Users/joson/Workspace/tern-kiku-plugin', session: 'OMP 工作流插件开发', status: 'unknown' },
+      { title: 'kiku-skills', tab: 'kiku-skills', branch: 'feat/skill-workflow', dir: '/Users/joson/Workspace/kiku-skills', session: 'OMP 工作流插件开发', status: 'working' },
+      { title: 'DouyuHarmony: ready', tab: 'feature/7.5.0/fix_zf_danmu', branch: 'feature/7.5.0/fix_zf_danmu', dir: '/Users/joson/Workspace/DouyuHarmony', session: '斗鱼鸿蒙', status: 'idle' },
+      { title: 'douyu-web', tab: 'douyu-web', branch: 'hotfix/pk_rules', dir: '/Users/joson/Workspace/douyu-web', session: '斗鱼主站开发', status: 'waiting' },
+      { title: 'plutus-share', tab: 'feature/new_bank_channel', branch: 'feature/new_bank_channel', dir: '/Users/joson/Workspace/plutus-share', session: '斗鱼 ERP', status: 'error' },
+      { title: 'dy-concept: done', tab: 'dy-concept', branch: 'main', dir: '/Users/joson/Workspace/dy-concept', session: '斗鱼 ERP', status: 'idle' },
+      { title: 'lazygit', tab: 'agent-audit', branch: 'feat/agent-audit', dir: '/Users/joson/Workspace/agent-audit', session: '斗鱼 ERP', status: 'parked' }
+    ];
+    const list = document.querySelector('#panes');
+    const search = document.querySelector('#search');
+    const output = document.querySelector('#selection-output');
+    const labels = panes.map(pane => {
+      const basename = pane.dir.split('/').filter(Boolean).at(-1) || '/';
+      const parts = [pane.title, pane.tab];
+      if (pane.branch) parts.push(`⎇ ${pane.branch}`);
+      parts.push(basename);
+      return parts.filter(Boolean).join(' · ');
+    });
+    panes.forEach((pane, index) => {
+      const row = document.createElement('div');
+      row.className = 'ck-item tn-pk-item';
+      if (index === 1) row.classList.add('is-demo-hover');
+      row.id = `pane-${index}`;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(index === 0));
+      row.dataset.index = String(index);
+      row.innerHTML = '<span class="ck-ic"><svg aria-hidden="true"><use href="#i-terminal"/></svg></span>';
+      const label = document.createElement('span');
+      label.className = 'ck-label';
+      label.append(document.createTextNode(labels[index]));
+      const detailParts = [];
+      if (pane.status !== 'unknown') detailParts.push(pane.status);
+      if (pane.session) detailParts.push(pane.session);
+      if (detailParts.length) {
+        const detail = document.createElement('span');
+        detail.className = 'ck-sub';
+        detail.textContent = detailParts.join(' · ');
+        label.append(detail);
+      }
+      row.append(label);
+      if (index === 0) {
+        const current = document.createElement('span');
+        current.className = 'tn-pk-check';
+        current.setAttribute('aria-hidden', 'true');
+        current.innerHTML = '<svg><use href="#i-check"/></svg>';
+        row.append(current);
+      }
+      list.append(row);
+    });
+    const rows = [...list.querySelectorAll('.ck-item')];
+    let active = rows[0];
+    // active 仅表示键盘导航项；current 标记属于来源窗格，不随导航改变。
+    const visibleRows = () => rows.filter(row => !row.hidden);
+    function select(row, announce = false) {
+      if (active) {
+        active.setAttribute('aria-selected', 'false');
+      }
+      active = row;
+      if (!active) {
+        search.removeAttribute('aria-activedescendant');
+        return;
+      }
+      active.setAttribute('aria-selected', 'true');
+      search.setAttribute('aria-activedescendant', active.id);
+      if (announce) output.textContent = `原型选中：${panes[active.dataset.index].title}；不会切换真实窗格。`;
+    }
+    function filter() {
+      const query = search.value.trim().toLocaleLowerCase();
+      rows.forEach((row, index) => {
+        row.hidden = !labels[index].toLocaleLowerCase().includes(query);
+      });
+      const visible = visibleRows();
+      if (!active || active.hidden) select(visible[0]);
+      document.querySelector('.empty').hidden = visible.length !== 0;
+      document.querySelector('#pane-count').textContent = `${visible.length} / ${panes.length} panes`;
+      output.textContent = '';
+    }
+    search.addEventListener('input', filter);
+    list.addEventListener('click', event => {
+      const row = event.target.closest('.ck-item');
+      if (!row) return;
+      select(row, true);
+      search.focus({ preventScroll: true });
+    });
+    document.querySelector('.bar').addEventListener('keydown', event => {
+      if (event.isComposing) return;
+      const visible = visibleRows();
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!visible.length) return;
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const next = (visible.indexOf(active) + step + visible.length) % visible.length;
+        select(visible[next]);
+        active.scrollIntoView({ block: 'nearest' });
+      } else if (event.key === 'Enter' && active) {
+        event.preventDefault();
+        select(active, true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        search.value = '';
+        filter();
+        select(rows[0]);
+        list.scrollTop = 0;
+      }
+    });
+    document.querySelector('#hover-preview').addEventListener('change', event => {
+      list.dataset.previewHover = String(event.target.checked);
+    });
+    document.querySelectorAll('.width-control button').forEach(button => {
+      button.addEventListener('click', () => {
+        document.querySelector('.bar').dataset.width = button.dataset.width;
+        document.querySelectorAll('.width-control button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      });
+    });
+    filter();
+  </script>
+</body>
+</html>

@@ -613,3 +613,17 @@ Tern 0.9.5 的默认层已把 `ctrl+cmd+k` 分配给 `switch_session`（Preferen
 - 选择单键 `ctrl+alt+k`：与原意图同为一次按键，保留 K 的记忆点，只把 Cmd 换成 Ctrl+Alt。
 - `barKeybinding` 仍可改键；若仍想要 `ctrl+cmd+k`，必须在 `settings.json` 的 `keybinds` 用户层覆盖，并接受该键上的原生 `switch_session` 被替换。
 - 该调整只改默认值，不改变命令 ID、范围、排序或恢复行为。
+
+
+## Kiku Bar 视觉与国际化（2026-10-28，最终采用官方原生样式）
+
+先按 `.scratch/kiku-bar/style-preview.html` 与隔离 Tern 原生截图实现过自定义单行布局与深色面板；用户随后要求恢复官方样式，最终版本因此**不覆盖** `cx:pick` 的任何 CSS，只保留字段组装。`cx:pick` 仍是未列入官网文档、但本机 SDK 与原生实例已验证可用的接口。
+
+- **实现范围**：`lib/style.luau` 的 `M.kikuBar` 与 `window.luau` 的 `tern.css("kiku-bar", …)` 注册已删除，入口 `icon` 回到原生默认 `list`。选择器完全使用 Tern 原生尺寸、位置、玻璃质感、行高与主题 token，不再依赖 `tn-pk`／`ck-*` 内部类名。
+- **能力边界**：Tern 0.9.5 的 `PickItem` 仅有 `label`、`detail` 两个纯文本槽；额外字段仅随结果回传，不生成可定位的 DOM 属性，HTML 标签原样显示。因此不采用按筛选后行号映射样式、伪造富文本或隐式新建 Block 的方案。
+- **单行内容**：`label` 依次组合 `pane.title`、tab 标题、`⎇ branch` 与 cwd basename，不主动插入换行；空标题用类型／程序及 pane 编号回退，按需补充 `parked` 与主机。空值省略，目录尾斜线归一化，根目录保留 `/`。停放项不采用残留 tab，也不推测原 session。超出原生可用宽度时按原生规则整体省略。
+- **detail**：按 `status · session name` 拼接，状态在前；只有其中一个非空值时不添加分隔符，均为空时不显示。保留 waiting／error／working／idle／exited 的现有判定及优先级，unknown 不显示；留空不等于空闲，原生非运行时 pane 不虚构状态。原生把 `detail` 渲染为 `label` 内的行内小字，超长时随行尾省略，因此不提供独立状态列，也不承诺仅隐藏 session 段。
+- **current 与导航选中**：完全由原生表达——行尾对钩表示 `current`（来源窗格），`aria-selected` 表示当前导航项；底纹、内条与颜色均取自宿主主题，亮／暗主题各自一致。不另建焦点窗格记录，也不覆盖原生指示。
+- **搜索与排序**：仅 `label` 参与原生过滤，session 与状态在 detail 中不参与搜索。候选身份、关注优先级、主机／session／tab 排序、重复 label 消歧及确认后的安全复核不变。分支仍通过 `cx.git:repo(cwd)` 按本机 cwd 去重收集，300 ms 未返回则省略。
+- **文案**：命令标题保持 `Kiku: Jump to Pane`，占位符、动作名与提示保持英文；内容中的真实项目／会话名不做翻译，其他中文命令不在范围内。
+- **副作用消除**：此前的样式限定在 `.tn-pick .tn-pk`，会连带改变所有插件 `cx:pick` 的居中、尺寸与配色；删除后该影响消失。未修改 Tern 本体或用户全局配置。

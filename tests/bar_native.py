@@ -12,6 +12,7 @@ from native_window import NativeWindow
 PROJECT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="kiku-bar-native-", dir="/tmp")).resolve()
 ROOT = ARTIFACTS / "instance"
+SESSION_NAME = "Kiku metadata session with a deliberately long descriptive name"
 ROOT.mkdir()
 
 
@@ -53,6 +54,18 @@ def _walk(nodes):
         yield from _walk(node.get("children", []))
 
 
+def pane_states_without_elapsed(panes):
+    """命令持续运行时 ms 会增长；仍比较其余身份、状态和布局字段。"""
+    snapshots = []
+    for pane in panes:
+        snapshot = dict(pane)
+        if isinstance(snapshot.get("running"), dict):
+            snapshot["running"] = dict(snapshot["running"])
+            snapshot["running"].pop("ms", None)
+        snapshots.append(snapshot)
+    return snapshots
+
+
 def lua(code):
     ctl("carly lua " + json.dumps(code, ensure_ascii=False))
     result = state()["carly"]["last_tool"]
@@ -80,12 +93,28 @@ def run():
     WINDOW.check_desktop()
     try:
         subprocess.run(["git", "init", "--quiet", str(ROOT)], check=True)
+        (ROOT / "alpha").mkdir()
+        (ROOT / "beta").mkdir()
         WINDOW.start()
         assert ctl("plugins run reload_plugins").get("ok", True)
+        ctl("session rename " + json.dumps(SESSION_NAME))
         # Create a second tab with a real native Git block, not only terminals.
-        lua("cx.layout:new_tab({cwd=" + json.dumps(str(ROOT)) + "}); return true")
+        lua("cx.layout:new_tab({cwd=" + json.dumps(str(ROOT / "alpha")) + "}); return true")
         ctl("ready")
         lua("return await(cx.git:open(" + json.dumps(str(ROOT)) + "))")
+        ctl("ready")
+        ctl("split right")
+        ctl("ready")
+        # Keep one real shell busy while the other panes remain available to navigate.
+        ctl("type " + json.dumps("sleep 300"))
+        ctl("key enter")
+        lua("cx.layout:new_tab({cwd=" + json.dumps(str(ROOT / "beta")) + "}); return true")
+        ctl("ready")
+        # Return to the first tab so the Bar navigates across tabs, not within one.
+        setup_panes = lua_json("cx.session:panes()")
+        origin = next(pane for pane in setup_panes
+                      if pane.get("kind") == "terminal" and pane.get("cwd") == str(ROOT))
+        lua("cx.layout:focus(" + str(origin["pane"]) + "); return true")
         ctl("ready")
         initial = lua_json("{panes=cx.session:panes(),tabs=cx.session:tabs(),focused=cx.session:focused()}")
         save("initial-state", state())
@@ -96,17 +125,43 @@ def run():
         assert len(panes) >= 3 and any(pane.get("kind") == "git" for pane in panes), panes
         focused = initial["focused"]
         focused_tab = next(pane["tab"] for pane in panes if pane["pane"] == focused)
-        target = next(pane for pane in panes if pane["tab"] != focused_tab)
         # 1: command opens picker; capture the real tree and picker state.
         picked = bar()
         assert picked["picker"].get("rows") == len(panes), (picked["picker"], panes)
         save("01-picker-state", picked)
-        save("01-picker-tree", ctl("tree"))
-        ctl("shot bar-picker")
+        picker_tree = ctl("tree")
+        save("01-picker-tree", picker_tree)
+        label_dump = ctl("dump .tn-pk .ck-label")
+        save("01-label-layout", label_dump)
+        for element in label_dump.get("elements", []):
+            font_size = float(element["fontSize"].removesuffix("px"))
+            assert element["rect"][3] < 2 * font_size, (
+                "label 不应折成第二行", element)
+        rows = [node for node in _walk(picker_tree.get("tree", []))
+                if "tn-pk-item" in node.get("class", "").split()]
+        for row in rows:
+            label = next(child for child in row["children"] if child.get("class") == "ck-label")
+            detail = next(child for child in label["children"] if child.get("class") == "ck-sub")
+            assert SESSION_NAME not in label.get("text", ""), label
+            assert SESSION_NAME in detail.get("text", ""), detail
+            assert abs(detail["rect"][1] - label["rect"][1]) < label["rect"][3] / 2, (
+                "状态与 session 必须和 label 在同一行", label, detail)
+        save("01-picker-shot", ctl("shot bar-picker"))
+
+        # Session metadata is visible in detail, but no longer part of native filtering.
+        ctl("type " + json.dumps(SESSION_NAME))
+        session_filtered = wait_for(lambda value: value.get("picker")
+                                    and value["picker"].get("rows") == 0,
+                                    "session metadata is not searchable")
+        save("01-session-filter", session_filtered)
+        ctl("key escape")
+        wait_for(lambda value: not value.get("picker"), "session filter cancellation")
+        bar()
+        query = (ROOT / "beta").name
 
         # 2: filtering and Esc leave focus/tab unchanged.
         before = lua_json("{focused=cx.session:focused(),tab=cx.session:tab_of(cx.session:focused()),panes=cx.session:panes()}")
-        ctl("type " + json.dumps(str(target["pane"])))
+        ctl("type " + json.dumps(query))
         filtered = wait_for(lambda value: value.get("picker")
                             and value["picker"].get("mode") == "pick"
                             and value["picker"].get("rows") == 1,
@@ -117,18 +172,23 @@ def run():
         ctl("key escape")
         wait_for(lambda value: not value.get("picker"), "Esc cancellation")
         after = lua_json("{focused=cx.session:focused(),tab=cx.session:tab_of(cx.session:focused()),panes=cx.session:panes()}")
-        assert after["focused"] == before["focused"] and after["tab"] == before["tab"], (before, after)
-        assert after["panes"] == before["panes"], "取消过滤改变 pane 布局"
         save("02-cancel-before", before)
         save("02-cancel-after", after)
+        assert after["focused"] == before["focused"] and after["tab"] == before["tab"], (before, after)
+        assert pane_states_without_elapsed(after["panes"]) == pane_states_without_elapsed(before["panes"]), (
+            "取消过滤改变了窗格状态（不计运行时长）", before, after)
 
         # 3: choose pane in another tab; focus it without creating or unparking.
         bar()
-        ctl("type " + json.dumps(str(target["pane"])))
+        ctl("type " + json.dumps(query))
         ctl("key enter")
         final = wait_for(lambda value: not value.get("picker"), "navigate to another tab")
         landed = lua_json("{focused=cx.session:focused(),panes=cx.session:panes(),tabs=cx.session:tabs()}")
-        assert landed["focused"] == target["pane"], (target, landed)
+        assert landed["focused"] != before["focused"], landed
+        before_tab = next(pane["tab"] for pane in before["panes"] if pane["pane"] == before["focused"])
+        target = next((pane for pane in landed["panes"] if pane["pane"] == landed["focused"]), None)
+        assert target and not target.get("parked"), landed
+        assert target["tab"] != before_tab, (before_tab, target)
         assert any(pane["pane"] == target["pane"] and not pane.get("parked") for pane in landed["panes"]), landed
         assert len(landed["tabs"]) == len(initial["tabs"]), landed
         save("03-navigation-state", final)
@@ -159,15 +219,13 @@ def run():
         parked_tree = ctl("tree")
         save("04-picker-state", state())
         save("04-picker-tree", parked_tree)
-        rows = [node.get("text", "") for node in _walk(parked_tree.get("tree", []))
-                if node.get("class") == "ck-label"]
-        assert any("已停放" in row for row in rows), (parked_target, rows)
         parked_picker = state()["picker"]
         assert parked_picker.get("rows") == len(parked_panes), (parked_picker, parked_panes)
-        for _ in range(len(parked_panes) - 1):
-            ctl("key down")
-        selected_parked = state()["picker"]
-        assert "已停放" in (selected_parked.get("selected") or ""), selected_parked
+        ctl("type " + json.dumps(query))
+        selected_parked = wait_for(lambda value: value.get("picker")
+                                   and value["picker"].get("rows") == 1,
+                                   "filter parked pane by its directory")
+        save("04-parked-filtered", selected_parked)
         ctl("key enter")
         wait_for(lambda value: not value.get("picker"), "parked pane restoration")
         restored = lua_json("cx.session:pane(" + str(parked_target) + ")")
@@ -203,7 +261,8 @@ def run():
         save("05-single-flight-tree", single_tree)
         pick_nodes = [node for node in _walk(single_tree.get("tree", [])) if node.get("id") == "pick"]
         assert len(pick_nodes) == 1, pick_nodes
-        assert "Kiku Bar 已打开" in json.dumps(single_tree, ensure_ascii=False), single_tree
+        assert any(node.get("role") == "status" and "toast" in node.get("class", "").split()
+                   for node in _walk(single_tree.get("tree", []))), single_tree
         ctl("key escape")
         wait_for(lambda value: not value.get("picker"), "single-flight picker cancellation")
 

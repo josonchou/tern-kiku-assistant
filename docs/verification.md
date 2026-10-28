@@ -1060,3 +1060,72 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 未验证：真实用户窗口重载后的键盘页显示（需用户重载插件）；`ctrl+alt+k` 与操作系统或其他 App 全局热键的冲突不在 Tern 可见范围内。
 
 按键端到端（隔离 GUI，`ctl key ctrl+alt+k`）：按下后 `ctl state` 的 `picker` 从 `null` 变为 `{"mode":"pick","rows":1,...}`，界面树出现选择器；证据 `/tmp/kiku-chord-1pgn1_n1/`。这证明默认键在 Tern 0.9.5 实际触发 `plugin.kiku.kiku_bar`，而不只是未报 `bind left out`。
+
+
+## Kiku Bar 视觉与国际化（2026-10-28）
+
+| 检查 | 结果 |
+| --- | --- |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 53 checks 通过（单行标签、glyph、序号消歧、主机/会话/分支） |
+| `python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau` | 69 checks 通过（英文标题、占位符、动作名与提示） |
+| `python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` | 51 场景、383 checks 通过 |
+| `python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau` | 133 checks 通过 |
+| `python3 tests/bar_native.py` | 隔离 GUI 通过：窗口居中（`.cmdk` 中心与视口中心一致）、候选行数、过滤后 Esc、跨 tab 聚焦、停放恢复（同 pane、同 PID）、单飞 |
+
+产物：`/private/tmp/kiku-bar-native-s889tyd2/`（含 `01-centering.json`、`bar-picker.png` 与各阶段 state/tree）。
+
+限制：深色主题未单独截图；`.tn-pk` 是 Tern 内部类名且为所有插件共用；`◫`/`▤` 等字符在部分字体缺字，已改用 `▸`/`○`。
+
+## Kiku Bar 原型确认后的原生兼容版（2026-10-28）
+
+用户在 SDK 与原生探针结果说明后，明确选择“保留原生，接受兼容版”。本轮实现为 panel 标题第一行、tab／分支／目录末段／session 合并辅助行、右侧状态固定且 unknown 留空；两行统一字号和主题色，不宣称实现 HTML 的独立文字层级或逐项标题状态色。
+
+| 检查 | 结果 |
+| --- | --- |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 46 checks 通过：候选与排序、状态优先级、unknown／idle 留空、重复名区分、目录尾斜线／根目录、停放残留 tab 不参与归属 |
+| `python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau` | 62 checks 通过：取消与单飞、身份复核、host／session／focus 顺序、parked 恢复分派、失败不回滚及重新唤出 |
+| `python3 tests/bar_native.py` | 最终隔离 GUI 通过：居中、两行实际高度、搜索与取消、跨 tab 聚焦、按目录筛选停放窗格并恢复同 pane／同 zsh PID、重复唤出与信息提示 |
+| 原生展示样本 smoke | 当前 `bar_view` 与 `style.kikuBar` 直接加载到私有 GUI；浅色和深色主题已观察，状态右边缘对齐，unknown 行保留且右侧留空；`move X Y` 与方向键验证 hover 暖色内条和原生选中中性底色可同时区分 |
+| 最终插件样式诊断 | 隔离 GUI 日志未出现插件样式 ParseError；原生渐变选中 `::before` 已隐藏，不再与 hover 内条叠加 |
+
+最终原生回归产物：`/private/tmp/kiku-bar-native-zswu3zpq/`。深色展示样本与长文本截图：`/private/tmp/kiku-picker-capability-h0rbok4q/`，其中 `native-compatible.png` 为原生截图局部；这些展示行用于验证渲染，不是实际 Agent 状态源的验收。
+
+过程中的失败与修复：
+
+- SDK 导出 `/tmp/kiku-bar-layout-sdk.bHr9OX/tern.d.luau` 与原生探针 `/private/tmp/kiku-picker-capability-2j37evoh/` 确认 `label`／`detail` 为纯文本，额外字段只回传、不生成 DOM 属性，不能按过滤后的行号映射状态。`/private/tmp/kiku-picker-capability-c6zmg19c/logs/tern.log` 记录 `::first-line` 不支持和 `:has` 解析失败，正式样式未使用它们。
+- 原生回归首次因测试把 `toast info` 当作完整 class 而失败；真实节点含动画类 `toast swap info`。已改为可访问角色与 class token 检查，未改产品提示逻辑或放宽单飞／导航断言，随后完整回归通过。
+- 将停放 fixture 保留旧 tab 后，模型测试先失败（错误推导出 session 21）；修复了 `condition and nil or value` 无法返回 nil 的归属构造，改为显式清除停放项 tab，回归通过。
+- 不重新钉死整句标签和命令提示文案；保留消费者可见的身份、顺序、状态优先级、唯一性、取消和恢复行为断言。
+
+未验证边界：
+
+- 窄窗口未取得有效原生截图：headless `shot` 未加载探针插件；直接窗口接口尝试在 headless `serve` 交互阶段超时。未把有错误提示的 PNG 或 CLI 成功退出当作布局通过。真实 GUI 已检查宽窗口下的长文本省略与状态列避让。
+- 远程／跨 host、Linux、真实 Agent 状态源、其他插件 `cx:pick` 的视觉兼容性，以及原生空候选提示仍未实测；工具恢复与 Agent 全套历史回归未在本轮重跑。
+- 本轮没有重载用户的实际窗口，也没有修改用户全局配置。所有原生进程均由隔离驱动持有并关闭；既有 HTML 原型与用户未提交改动保留。
+
+## Kiku Bar 单行字段与官方样式（2026-10-28，最终）
+
+先按确认过的单行原型实现过自定义布局与深色面板，随后用户要求恢复官方样式。最终版本只保留字段组装，删除全部 `cx:pick` CSS 覆盖。
+
+- `lib/bar_view.luau`：label 保留标题、tab、`⎇ branch`、目录末段及按需的 parked／host 标识；session 移到 detail，与状态按 `状态 · session` 拼接，不虚构 unknown／idle。
+- `lib/style.luau` 与 `window.luau`：`M.kikuBar` 及 `tern.css("kiku-bar", …)` 注册已删除，`lib/bar.luau` 入口 `icon` 回到原生 `list`。选择器恢复原生尺寸、位置、玻璃质感与主题跟随。
+- 原生测试中只为自定义样式服务的断言（视口居中、current 标记铺满行、hover 不移动底色、400px 约束）已删除；字段归属、单行不折行、detail 同行、session 不可搜索等行为断言保留。
+- README、设计记录与 spec 已同步：session 不再参与搜索；detail 是 label 内行内文本，超长随行尾省略，不承诺独立状态列或仅隐藏 session 段。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 删除样式后 59 checks 通过；字段归属、状态优先级、未知值、候选区分、排序与主机安全 |
+| `python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau` | 62 checks 通过 |
+| `python3 tests/bar_native.py` | 通过：官方外观、session 不参与搜索、过滤取消、跨 tab 聚焦、停放后同 pane／同 shell PID 恢复及单飞 |
+| 原生截图观察 | `bar-picker.png` 为官方浅色玻璃面板：`top:13vh` 锚定、640px 宽、42px 行、行尾对钩、detail 行内小字 |
+| 原生日志 | 私有 GUI／插件日志未出现 WARN、ERROR、样式 ParseError、handler failed 或 50ms 超限记录 |
+
+最终证据目录：`/private/tmp/kiku-bar-native-nwg1351g/`。实际 viewport 为 1498 × 1650，`.ck-label` 全部为 14px、单行（每行 rect 高 21px），确认原生单行省略与 detail 同行；全窗口原图位于 `instance/target/shots/tern/live/bar-picker.png`。
+
+### 过程中的测试失败与修正
+
+引入真实运行中终端后，首次原生运行 `/private/tmp/kiku-bar-native-_jbmy4om/` 在“取消前后完整 pane 快照相等”断言处失败：SDK 的 `running.ms` 会持续增长，不能把计时变化当作取消改变了窗格。
+
+测试改为先保存取消前后完整快照，仅从比较副本中排除 `running.ms`，其余 pane 字段、焦点与所属 tab 仍全量比较；未停止忙碌进程或放宽导航／恢复断言。对照 `/private/tmp/kiku-bar-native-d9n_36u8/02-cancel-before.json` 与 `02-cancel-after.json`，running.ms 从 6736 增至 7843，其余字段一致。该修正与显示层无关，恢复官方样式后继续有效。
+
+未验证：远程／跨 host、Linux、真实 Agent 状态源、原生空候选，以及受管工具跨 session／exited／无落点的 GUI 分支。未重跑与本次显示层无关的工具和 Agent 全套回归。所有 GUI／daemon 均为私有实例并已关闭，未修改用户配置或重载日常窗口；无提交、推送或主分支切换。

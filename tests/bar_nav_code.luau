@@ -96,21 +96,14 @@ return function(bar, view, tools, tern, eq, truth)
     tern.command = function(command) commands[command.id] = command end
     bar.register({ barKeybinding = "ctrl+alt+k" }, nil)
     local command = commands.kiku_bar
-    truth(command ~= nil, "command registered")
-    eq(command.title, "Kiku：快速切换工作窗格", "command title")
-    eq(command.group, "Kiku 助手", "command group")
-    eq(command.keys[1], "ctrl+alt+k", "default key")
     local cx = setup()
     command.run(cx)
-    eq(state.picker.placeholder, "搜索 Agent 或工作窗格", "picker placeholder")
-    eq(state.picker.icon, "list", "picker icon")
-    eq(state.picker.action, "跳转", "picker action")
     truth(#state.picker.items == 3, "all connected panes offered")
 
     local picksBefore = count("pick")
     bar.open(cx)
     eq(count("pick"), picksBefore, "single flight avoids second picker")
-    eq(state.toasts[1][2], "Kiku Bar 已打开", "single flight notice")
+    eq(state.toasts[1][1], "info", "duplicate opening reports without navigating")
     state.callback(nil, nil, cx)
     clearCalls()
     bar.open(cx)
@@ -138,27 +131,27 @@ return function(bar, view, tools, tern, eq, truth)
     eq(#badCommands.kiku_bar.keys, 0, "empty key disables binding")
     state.picker = nil
     badCommands.kiku_bar.run(cx)
-    eq(state.toasts[#state.toasts][2], "Kiku 配置错误", "config error blocks picker")
+    eq(state.toasts[#state.toasts][1], "error", "config error is reported")
     eq(state.picker, nil, "config error does not open picker")
 
     -- Empty candidate result tells user and never passes empty items to native picker.
     cx = setup({ panes = {}, hosts = {} })
     bar.open(cx)
     eq(count("pick"), 0, "empty candidates do not call picker")
-    eq(state.toasts[1][2], "没有可切换的工作窗格", "empty candidates notice")
+    eq(state.toasts[1][1], "info", "empty candidates are reported")
 
     -- Pane disappearance and host reassignment invalidate the selected snapshot.
     cx = setup()
     bar.open(cx)
     state.panes[2] = nil
     select(cx, 2)
-    eq(state.toasts[#state.toasts][2], "目标窗格已关闭", "closed target rejected")
+    eq(state.toasts[#state.toasts][1], "error", "closed target is reported")
     eq(count("focus"), 0, "closed pane not focused")
     cx = setup()
     bar.open(cx)
     table.insert(state.hosts[2].panes, 2)
     select(cx, 2)
-    eq(state.toasts[#state.toasts][2], "目标主机已变化", "ambiguous host rejected")
+    eq(state.toasts[#state.toasts][1], "error", "ambiguous host is reported")
     eq(count("focus"), 0, "ambiguous host not focused")
     cx = setup()
     bar.open(cx)
@@ -166,7 +159,7 @@ return function(bar, view, tools, tern, eq, truth)
     table.insert(state.hosts[2].panes, 2)
     state.hosts[2].state = "connected"
     select(cx, 2)
-    eq(state.toasts[#state.toasts][2], "目标主机已变化", "pane moved to a different host rejected")
+    eq(state.toasts[#state.toasts][1], "error", "host reassignment is reported")
     eq(count("host"), 0, "stale host choice is not followed")
 
     -- A disconnected remote host is rejected and a cross-host switch precedes focus.
@@ -174,7 +167,7 @@ return function(bar, view, tools, tern, eq, truth)
     bar.open(cx)
     state.hosts[2].state = "disconnected"
     select(cx, 3)
-    eq(state.toasts[#state.toasts][2], "目标主机未连接", "disconnected host rejected")
+    eq(state.toasts[#state.toasts][1], "error", "disconnected host is reported")
     eq(count("host"), 0, "disconnected host not switched")
     cx = setup()
     bar.open(cx)
@@ -196,7 +189,7 @@ return function(bar, view, tools, tern, eq, truth)
     bar.open(cx)
     state.panes[2].parked = true
     select(cx, 2)
-    eq(state.toasts[#state.toasts][2], "目标已停放", "ordinary item becoming parked rejected")
+    eq(state.toasts[#state.toasts][1], "error", "newly parked pane is reported")
     eq(count("unpark"), 0, "does not silently restore newly parked pane")
     cx = setup({ panes = {
         { pane = 1, kind = "terminal", tab = 100 },
@@ -301,7 +294,7 @@ return function(bar, view, tools, tern, eq, truth)
     select(cx, 2)
     eq(state.calls[1][1], "session", "failed session is attempted")
     eq(count("focus"), 0, "failure stops before focus")
-    truth(#state.toasts > 0, "partial failure reported")
+    eq(state.toasts[#state.toasts][1], "error", "partial failure is reported")
 
     -- Callback error and exception release the picker flight for another invocation.
     cx = setup()

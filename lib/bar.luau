@@ -14,7 +14,7 @@ local function finish(token)
 end
 
 local function fail(cx, title, err)
-    toast(cx, "error", title, tostring(err or "操作失败。"))
+    toast(cx, "error", title, tostring(err or "operation failed"))
 end
 
 local function collect(cx)
@@ -80,22 +80,22 @@ local function checkedTarget(cx, item)
     local focused = cx.session:focused()
     local pane = findPane(panes, item.pane)
     if not pane then
-        return nil, "目标窗格已关闭", "未执行跳转。"
+        return nil, "pane is gone", "nothing was switched"
     end
     local host, hostMatches = findHost(hosts, item.pane)
     if hostMatches ~= 1 or not host or host.id ~= item.hostId or host.kind ~= item.hostKind then
-        return nil, "目标主机已变化", "无法唯一确认所选窗格的主机；未执行跳转。"
+        return nil, "host changed", "could not confirm one host for that pane; nothing was switched"
     end
     if host.kind ~= "local" and host.state ~= "connected" then
-        return nil, "目标主机未连接", "请在 Tern 中恢复连接后重新打开 Kiku Bar。"
+        return nil, "host is not connected", "reconnect in Tern, then reopen Kiku Bar"
     end
     if item.parked ~= true and pane.parked == true then
-        return nil, "目标已停放", "未执行恢复；请重新打开 Kiku Bar。"
+        return nil, "pane is parked now", "reopen Kiku Bar and confirm again"
     end
     local tab = pane.parked == true and nil or pane.tab
     local sessionId = tab and sessionForTab(tabs, tab) or nil
     if tab and not sessionId then
-        return nil, "目标位置已变化", "无法确认目标标签页所属会话；未执行跳转。"
+        return nil, "location changed", "could not confirm the session of that tab; nothing was switched"
     end
     if sessionId then
         local exists = false
@@ -103,7 +103,7 @@ local function checkedTarget(cx, item)
             if session.id == sessionId then exists = true; break end
         end
         if not exists then
-            return nil, "目标位置已变化", "目标会话已关闭；未执行跳转。"
+            return nil, "location changed", "that session is closed; nothing was switched"
         end
     end
     return {
@@ -124,7 +124,7 @@ local function switch(cx, method, current, id, title)
     end
     local checked, value = pcall(current)
     if not checked or not value or value.id ~= id then
-        fail(cx, title, checked and "切换后目标未成为当前上下文。" or value)
+        fail(cx, title, checked and "the target did not become current" or value)
         return false
     end
     return true
@@ -133,7 +133,7 @@ end
 local function navigate(cx, item)
     local ok, target, title, detail = pcall(checkedTarget, cx, item)
     if not ok then
-        fail(cx, "无法确认目标窗格", target)
+        fail(cx, "cannot confirm the target pane", target)
         return
     end
     if not target then
@@ -143,36 +143,36 @@ local function navigate(cx, item)
 
     if target.currentHost == nil or target.currentHost.id ~= target.host.id then
         if not switch(cx, function(id) return cx.hosts:switch(id) end,
-            function() return cx.hosts:current() end, target.host.id, "无法切换主机") then return end
+            function() return cx.hosts:current() end, target.host.id, "cannot switch host") then return end
     end
 
     if target.pane.parked == true then
         if item.hostKind == "local" and target.pane.exited == nil then
             local restoreOk, status, restoreError = pcall(tools.restoreSelected, cx, item.pane)
             if not restoreOk then
-                fail(cx, "无法恢复工具", status)
+                fail(cx, "cannot restore tool", status)
                 return
             end
             if status == "restored" or status == "failed" then return end
             if status ~= "unmanaged" and status ~= "fallback" then
-                fail(cx, "无法恢复工具", restoreError or "工具恢复状态未知。")
+                fail(cx, "cannot restore tool", restoreError or "unknown restore state")
                 return
             end
         end
         local unparkOk, result, unparkError = pcall(function() return cx.layout:unpark(item.pane) end)
         if not unparkOk or result == false then
-            fail(cx, "无法恢复窗格", unparkOk and unparkError or result)
+            fail(cx, "cannot restore pane", unparkOk and unparkError or result)
             return
         end
         local focusedOk, nowFocused = pcall(function() return cx.session:focused() end)
         if not focusedOk then
-            fail(cx, "窗格已恢复但无法确认焦点", nowFocused)
+            fail(cx, "pane restored but focus is unknown", nowFocused)
             return
         end
         if nowFocused ~= item.pane then
             local focusOk, focusResult, focusError = pcall(function() return cx.layout:focus(item.pane) end)
             if not focusOk or focusResult == false then
-                fail(cx, "窗格已恢复但无法聚焦", focusOk and focusError or focusResult)
+                fail(cx, "pane restored but not focused", focusOk and focusError or focusResult)
             end
         end
         return
@@ -181,56 +181,69 @@ local function navigate(cx, item)
     if target.session then
         local sessionOk, currentSession = pcall(function() return cx.sessions:current() end)
         if not sessionOk then
-            fail(cx, "无法确认当前会话", currentSession)
+            fail(cx, "cannot confirm the current session", currentSession)
             return
         end
         if not currentSession or currentSession.id ~= target.session then
             if not switch(cx, function(id) return cx.sessions:switch(id) end,
-                function() return cx.sessions:current() end, target.session, "无法切换会话") then
+                function() return cx.sessions:current() end, target.session, "cannot switch session") then
                 return
             end
         end
     end
 
     local focusOk, result, focusError = pcall(function() return cx.layout:focus(item.pane) end)
-    if not focusOk or result == false then fail(cx, "无法聚焦目标窗格", focusOk and focusError or result) end
+    if not focusOk or result == false then fail(cx, "cannot focus the target pane", focusOk and focusError or result) end
 end
 
-function M.open(cx)
-    if opening then
-        toast(cx, "info", "Kiku Bar 已打开", "请先完成或按 Esc 取消当前选择。")
-        return
+--- Branches come from Git, not the pane snapshot: ask once per local cwd and
+--- open the picker when they settle. A short timer keeps a slow repository from
+--- holding the bar back; unknown branches simply drop their segment.
+local function localCwds(snapshot)
+    local cwds, seen = {}, {}
+    for _, pane in ipairs(snapshot.panes or {}) do
+        for _, host in ipairs(snapshot.hosts or {}) do
+            local member = false
+            for _, id in ipairs(host.panes or {}) do
+                if id == pane.pane then member = true; break end
+            end
+            if member then
+                local cwd = pane.cwd
+                if host.kind == "local" and type(cwd) == "string" and cwd:sub(1, 1) == "/"
+                    and not seen[cwd] then
+                    seen[cwd] = true
+                    cwds[#cwds + 1] = cwd
+                end
+                break
+            end
+        end
     end
-    local token = {}
-    opening = token
-    local collected, snapshot = pcall(collect, cx)
-    if not collected then
-        finish(token)
-        fail(cx, "无法打开 Kiku Bar", snapshot)
-        return
-    end
+    return cwds
+end
+
+local function openPicker(cx, token, snapshot)
     local built, items = pcall(view.build, snapshot)
     if not built then
         finish(token)
-        fail(cx, "无法打开 Kiku Bar", items)
+        fail(cx, "cannot open Kiku Bar", items)
         return
     end
     if #items == 0 then
         finish(token)
-        toast(cx, "info", "没有可切换的工作窗格")
+        toast(cx, "info", "no panes to switch to")
         return
     end
     local ok, picker = pcall(function()
         return cx:pick({
-            placeholder = "搜索 Agent 或工作窗格",
+            placeholder = "Search panes and agents",
             icon = "list",
-            action = "跳转",
+            action = "jump",
             items = items,
         })
     end)
     if not ok then
         finish(token)
-        fail(cx, "无法打开 Kiku Bar", picker)
+        fail(cx, "cannot open Kiku Bar", picker)
         return
     end
     local callbackOk, callbackError = pcall(function()
@@ -242,7 +255,7 @@ function M.open(cx)
             end
             if err then
                 finish(token)
-                fail(nextCx, "Kiku Bar 选择失败", err)
+                fail(nextCx, "Kiku Bar selection failed", err)
                 return
             end
             if item == nil then
@@ -251,22 +264,67 @@ function M.open(cx)
             end
             local selectedOk, selectedError = pcall(navigate, nextCx, item)
             finish(token)
-            if not selectedOk then fail(nextCx, "Kiku Bar 跳转失败", selectedError) end
+            if not selectedOk then fail(nextCx, "Kiku Bar jump failed", selectedError) end
         end)
     end)
     if not callbackOk then
         finish(token)
-        fail(cx, "无法打开 Kiku Bar", callbackError)
+        fail(cx, "cannot open Kiku Bar", callbackError)
+    end
+end
+
+function M.open(cx)
+    if opening then
+        toast(cx, "info", "Kiku Bar is open", "finish it or press Esc first")
+        return
+    end
+    local token = {}
+    opening = token
+    local collected, snapshot = pcall(collect, cx)
+    if not collected then
+        finish(token)
+        fail(cx, "cannot open Kiku Bar", snapshot)
+        return
+    end
+
+    local cwds = localCwds(snapshot)
+    if #cwds == 0 then
+        openPicker(cx, token, snapshot)
+        return
+    end
+    local branches, pending, settled = {}, #cwds, false
+    local lastCx = cx
+    local guard
+    local function done(nextCx)
+        if settled then return end
+        settled = true
+        if guard then pcall(function() guard:cancel() end) end
+        if opening ~= token then return end
+        if nextCx then lastCx = nextCx end
+        snapshot.branches = branches
+        openPicker(lastCx, token, snapshot)
+    end
+    guard = tern.timer(300, function(nextCx) done(nextCx) end)
+    for _, cwd in ipairs(cwds) do
+        cx.git:repo(cwd):next(function(repo, err, nextCx)
+            if opening ~= token then return end
+            if nextCx then lastCx = nextCx end
+            if repo and not err and type(repo.branch) == "string" and repo.branch ~= "" then
+                branches[cwd] = repo.branch
+            end
+            pending -= 1
+            if pending <= 0 then done(nextCx) end
+        end)
     end
 end
 
 function M.register(config, configError)
     tern.command({
-        id = "kiku_bar", title = "Kiku：快速切换工作窗格", group = "Kiku 助手",
+        id = "kiku_bar", title = "Kiku: Jump to Pane", group = "Kiku 助手",
         keys = config.barKeybinding ~= "" and { config.barKeybinding } or {},
         run = function(cx)
             if configError then
-                toast(cx, "error", "Kiku 配置错误", configError)
+                toast(cx, "error", "Kiku config error", configError)
                 return
             end
             M.open(cx)
