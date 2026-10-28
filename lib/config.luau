@@ -41,7 +41,7 @@ end
 function M.read()
     local config = {
         defaultPath = "", worktreesPath = "~/.tern-kiku/worktrees", keybinding = "", manageKeybinding = "",
-        barKeybinding = "ctrl+cmd+k",
+        barKeybinding = "ctrl+alt+k",
         lazygitKeybinding = "ctrl+b>alt+g", terminalKeybinding = "ctrl+b>t",
         endToolKeybinding = "ctrl+b>shift+q",
         executables = { git = "", lazygit = "", realpath = "" },

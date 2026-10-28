@@ -63,3 +63,7 @@ Status: resolved
 - 原生验证：`tests/bar_native.py` 在隔离 Tern GUI 中通过选择器唤出、过滤后 Esc、跨 tab 导航、停放恢复（同 pane、同 zsh PID 未重启）与单飞；审查修复后再次运行同一驱动通过。证据见 `docs/verification.md`。
 - 代码审查修复：跨 session 受管工具先切换并核实所属 session；已退出或无布局落点交原生恢复；展示失败按实际落点持久化或回滚归属记录。
 - 未验证：远程／跨 host 导航与恢复、Linux、原生空候选提示，以及受管工具在 GUI 中的跨 session／exited／无落点分支（仅代码级覆盖）。
+
+## Comments
+
+- 2026-10-28 默认键位调整：真实 Tern 日志显示 `ctrl+cmd+k` 被默认层 `switch_session` 占用，插件绑定被丢弃（`plugin bind left out`），动作因此在 Settings › Keyboard 不可见。用户要求默认键不与原生冲突；默认改为 `ctrl+alt+k`，隔离 GUI 实测可绑定。详见 `docs/design.md` 的“默认键位调整（2026-10-28）”。

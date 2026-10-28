@@ -1044,3 +1044,19 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 审查修复后的四套代码级套件全部通过：Bar model 48 checks、Bar navigation 69 checks、tool suite 51 场景／383 checks、agents 133 checks，共 633 checks。新增逻辑分支仅以代码级 fixture 覆盖。
 
 另运行 `python3 tests/bar_native.py`，隔离原生 GUI smoke 通过，产物 `/private/tmp/kiku-bar-native-rzk3onkr/`；该既有驱动覆盖选择器、过滤与取消、跨 tab 导航、停放恢复及单飞，不覆盖本次新增的跨 session、exited、无落点和归属失败分支。既有原生结论与证据未改写。
+
+### 默认键位调整（2026-10-28）
+
+真实 Tern 日志显示 `ctrl+cmd+k` 被默认层占用，插件绑定被丢弃：`plugin bind left out: the preset binds these keys keys="ctrl+cmd+k" action="plugin.kiku.kiku_bar"`（本机 `~/Library/Logs/Tern/tern.log`，多次插件重载均出现）；Tern 0.9.5 的 Preferences 文案把该键列为 `Switch session…`。Settings › Keyboard 只列出至少有一个生效键位的插件动作，因此该动作当时不可见。
+
+用户要求默认键不与原生默认冲突。默认改为 `ctrl+alt+k` 后，在隔离 Tern 0.9.5 GUI（`tests/native_window.py` 私有 config／daemon／控制 socket，真实 `plugin link` 与 `reload_plugins`）实测：
+
+| 检查 | 结果 |
+| --- | --- |
+| 候选键 `ctrl+b>alt+k`、`ctrl+alt+k`、`ctrl+b>shift+j`、`ctrl+alt+shift+k` | 均可绑定，日志无 `plugin bind left out` |
+| 最终默认 `ctrl+alt+k` 加载 | 无 `plugin bind left out`、无插件加载失败 |
+| Settings › Keyboard（`ctl prefs keyboard` + `ctl tree`） | 树中含 `plugin.kiku.kiku_bar`，并出现一次该键位；证据 `/tmp/kiku-visible-fz54hgfx/prefs-tree.json` |
+
+未验证：真实用户窗口重载后的键盘页显示（需用户重载插件）；`ctrl+alt+k` 与操作系统或其他 App 全局热键的冲突不在 Tern 可见范围内。
+
+按键端到端（隔离 GUI，`ctl key ctrl+alt+k`）：按下后 `ctl state` 的 `picker` 从 `null` 变为 `{"mode":"pick","rows":1,...}`，界面树出现选择器；证据 `/tmp/kiku-chord-1pgn1_n1/`。这证明默认键在 Tern 0.9.5 实际触发 `plugin.kiku.kiku_bar`，而不只是未报 `bind left out`。

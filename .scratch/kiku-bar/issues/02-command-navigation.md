@@ -69,3 +69,7 @@ tern.command({
 - 本轮回归覆盖 fallback 原生 unpark、exited 直达原生 unpark、failed 不 unpark；原生 GUI 是否重跑见本 ticket 本轮 Result。
 - 审查修复验证：`tests/bar_nav.py` 69 checks 通过；四套代码级测试共 633 checks 全绿。隔离原生 GUI smoke 通过（既有场景，未覆盖本轮新增分支），产物 `/private/tmp/kiku-bar-native-rzk3onkr/`。
 - 跨 host 行为仅按 SDK 契约由 fake SDK 验证；未做远程实机验证。
+
+## Comments
+
+- 2026-10-28 默认键位调整：`ctrl+cmd+k` 与 Tern 默认 `switch_session` 冲突，插件绑定被丢弃且动作不出现在 Settings › Keyboard。默认改为 `ctrl+alt+k`（隔离 GUI 实测可绑定）；命令 ID、配置项与 `barKeybinding` 覆盖语义不变。见 `docs/design.md` 的“默认键位调整（2026-10-28）”。

@@ -94,12 +94,12 @@ return function(bar, view, tools, tern, eq, truth)
 
     local commands = {}
     tern.command = function(command) commands[command.id] = command end
-    bar.register({ barKeybinding = "ctrl+cmd+k" }, nil)
+    bar.register({ barKeybinding = "ctrl+alt+k" }, nil)
     local command = commands.kiku_bar
     truth(command ~= nil, "command registered")
     eq(command.title, "Kiku：快速切换工作窗格", "command title")
     eq(command.group, "Kiku 助手", "command group")
-    eq(command.keys[1], "ctrl+cmd+k", "default key")
+    eq(command.keys[1], "ctrl+alt+k", "default key")
     local cx = setup()
     command.run(cx)
     eq(state.picker.placeholder, "搜索 Agent 或工作窗格", "picker placeholder")

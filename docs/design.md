@@ -551,7 +551,7 @@ Tern 会中止任何执行超过 50 ms 的插件回调，并停用该插件的�
 - 包含已停放窗格，并允许选择后恢复。这是原用户故事“只导航、不改变分屏布局”的明确例外：受管 Kiku 工具恢复已有归属 tab 与默认 PiP 形态；其他停放窗格采用原生恢复，放入目标主机当前显示 tab 的聚焦窗格旁，不猜原位置，也不将远程窗格搬到本机。
 - 未停放目标只做导航，不重启程序、不重新排列分屏；确认时目标已关闭则提示不可用，不创建替代窗格。取消不主动切换工作目标。
 - 用户对状态刷新采用条件偏好：能低成本自动更新则更新，否则接受打开时快照。本机 Tern 0.9.5 的 `cx:pick` 只有静态 `items`，没有更新回调，因此当前原生选择器方案采用每次打开重新采集、确认时重新核验，不靠周期性关闭重开模拟实时刷新。
-- 默认快捷键 `Ctrl+Cmd+K`，提供独立配置与命令面板入口；尊重 Tern 用户层覆盖，不修改其他快捷键。
+- 默认快捷键 `Ctrl+Cmd+K`，提供独立配置与命令面板入口；尊重 Tern 用户层覆盖，不修改其他快捷键。（已由本节文末“默认键位调整（2026-10-28）”取代：该组合与 Tern 原生 `switch_session` 冲突，实际默认改为 `Ctrl+Alt+K`。）
 - 只使用 Tern 已连接的主机；确认时连接失效则提示并结束，不自动连接、重试或处理主机信任，不在本机创建替代窗格。恢复连接后由用户重新打开 Bar。
 - 可搜索信息包含标题、程序／类型、主机、session 与 tab 名；目录仅作辅助展示，不承诺参与搜索。普通停放项显示主机与“已停放”，不编造原 session／tab；仍无法区分的同名项附窗格编号。
 - 列表优先级为“需要输入的 Agent → 明确报错的 Agent → 其他 Agent → 普通窗格”；同级优先当前主机／session，再按 tab 顺序与窗格稳定排序。只使用可确认的当前状态，退出不自动视为失败、未知不伪装为空闲，`idle` 不标成完成。不提供“未读完成”，也不为 Bar 增加后台完成／访问记账。
@@ -594,5 +594,22 @@ Tern 会中止任何执行超过 50 ms 的插件回调，并停用该插件的�
 
 ### 实施落点与未验证项
 
-- `lib/bar_view.luau` 构造候选、状态展示与排序；`lib/bar.luau` 注册命令并处理快照、选择、核验、导航和恢复分派；`lib/tools.luau` 的 `restoreSelected` 定向恢复受管工具；`lib/config.luau` 提供 `barKeybinding`（默认 `ctrl+cmd+k`，空字符串不绑定快捷键）。
+- `lib/bar_view.luau` 构造候选、状态展示与排序；`lib/bar.luau` 注册命令并处理快照、选择、核验、导航和恢复分派；`lib/tools.luau` 的 `restoreSelected` 定向恢复受管工具；`lib/config.luau` 提供 `barKeybinding`（默认 `ctrl+alt+k`，空字符串不绑定快捷键）。
 - 远程窗格的实际导航与恢复、Linux 实机行为及屏幕锁定条件下的原生 GUI 行为仍须以验证记录为准；SDK 与代码级测试不能替代这些实机验证。未执行的项目不得视为通过。
+
+### 默认键位调整（2026-10-28）
+
+实现合入后，真实 Tern 日志在每次插件加载时给出：
+
+```text
+WARN plugin bind left out: the preset binds these keys keys="ctrl+cmd+k" action="plugin.kiku.kiku_bar"
+```
+
+Tern 0.9.5 的默认层已把 `ctrl+cmd+k` 分配给 `switch_session`（Preferences 键盘页文案“Switch session… / ctrl+cmd+k”），插件只加键不改默认层，因此该键被整条丢弃。用户层 `keybinds` 虽可覆盖，但会给只用默认配置的用户留下一个静默失效的默认值；Settings › Keyboard 也只列出至少有一个生效键位的插件动作，所以该动作在面板中不可见。
+
+用户决定调整插件默认键，不与 Tern 原生默认键冲突。默认改为 `ctrl+alt+k`：
+
+- 隔离 Tern 0.9.5 GUI 实测 `ctrl+alt+k`、`ctrl+b>alt+k`、`ctrl+b>shift+j`、`ctrl+alt+shift+k` 均可绑定（日志无 `plugin bind left out`）；用户现有 `settings.json` 也没有占用 `ctrl+alt` 前缀。
+- 选择单键 `ctrl+alt+k`：与原意图同为一次按键，保留 K 的记忆点，只把 Cmd 换成 Ctrl+Alt。
+- `barKeybinding` 仍可改键；若仍想要 `ctrl+cmd+k`，必须在 `settings.json` 的 `keybinds` 用户层覆盖，并接受该键上的原生 `switch_session` 被替换。
+- 该调整只改默认值，不改变命令 ID、范围、排序或恢复行为。

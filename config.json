@@ -17,5 +17,5 @@
     "staleIdleMs": 3600000,
     "staleOldMs": 86400000
   },
-  "barKeybinding": "ctrl+cmd+k"
+  "barKeybinding": "ctrl+alt+k"
 }

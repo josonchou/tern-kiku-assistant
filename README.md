@@ -83,7 +83,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 ## Kiku Bar 快速切换
 
-**Kiku：快速切换工作窗格**（默认 **Ctrl+Cmd+K**）打开 Tern 原生选择器；也可从命令面板运行。配置项 `barKeybinding` 可更改快捷键，设为空字符串时不绑定快捷键，但命令面板入口仍可用。用户在 Tern 中设置的键位覆盖仍适用。
+**Kiku：快速切换工作窗格**（默认 **Ctrl+Alt+K**）打开 Tern 原生选择器；也可从命令面板运行。配置项 `barKeybinding` 可更改快捷键，设为空字符串时不绑定快捷键，但命令面板入口仍可用。用户在 Tern 中设置的键位覆盖仍适用。
 
 每次打开时，Kiku Bar 获取当前窗口的一次性快照，列出本机及已连接远程主机上的工作窗格，包括已停放和已退出但仍存在的窗格；不列 Carly、Kiku 侧栏自身、其他 Tern 窗口或未连接的远程主机。它只导航，不依赖 Git、lazygit 或 `realpath`，也不创建专用标签页。
 
