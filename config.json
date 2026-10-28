@@ -16,5 +16,6 @@
     "staleRecentMs": 120000,
     "staleIdleMs": 3600000,
     "staleOldMs": 86400000
-  }
+  },
+  "barKeybinding": "ctrl+cmd+k"
 }
