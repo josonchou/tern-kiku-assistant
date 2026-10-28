@@ -744,12 +744,29 @@ function M.restoreSelected(cx, paneId)
         cx:toast("error", "无法恢复工具", reason)
         return "failed", reason
     end
+    local host = cx.hosts:current()
+    if host.kind ~= "local" or host.id ~= tool.host then
+        return failed("工具身份未确认；未恢复或移动任何工具。")
+    end
+    local currentSession = cx.sessions:current()
+    if not currentSession or currentSession.id ~= tool.session then
+        local ok, switched, switchError = pcall(function()
+            return cx.sessions:switch(tool.session)
+        end)
+        if not ok or switched == false then
+            return failed(tostring(ok and switchError or switched or "无法切换到工具所属会话。"))
+        end
+        local checked, session = pcall(function() return cx.sessions:current() end)
+        if not checked or not session or session.id ~= tool.session then
+            return failed("无法确认工具所属会话；未恢复或移动任何工具。")
+        end
+    end
     if not managedNow(cx, tool) then
         return failed("工具身份未确认；未恢复或移动任何工具。")
     end
     local pane = liveTool(cx, tool)
     if not pane then return failed("工具窗格不存在；未恢复任何工具。") end
-    if pane.exited ~= nil then return failed("工具已退出；未恢复任何工具。") end
+    if pane.exited ~= nil then return "fallback", nil end
     if pane.parked ~= true then return failed("工具未停放；未移动任何工具。") end
 
     local session = cx.sessions:current()
@@ -769,35 +786,42 @@ function M.restoreSelected(cx, paneId)
             if tab.session == session.id then destination = tab.id; break end
         end
     end
-    if not destination then return failed("没有可承载工具的标签页") end
+    if not destination then return "fallback", nil end
 
     local key = tupleKey(destination, tool.cwd, tool.kind)
     local conflict = tools[key]
-    local conflictPane = conflict and conflict ~= tool and liveTool(cx, conflict)
-    if conflictPane and conflictPane.exited == nil then
+    if conflict and conflict ~= tool then
         return failed("该归属已有同类工具")
     end
-    if conflict and conflict ~= tool then
-        if byPane[conflict.pane] == conflict then byPane[conflict.pane] = nil end
-        tools[key] = nil
-    end
+
     local preferred = belongs(focusedTab) and focusedTab == destination and focused or nil
     local target = tiledTarget(cx, destination, tool.pane, preferred)
-    if not target then return failed("无法确定工具布局目标") end
-    if key ~= tool.key then
-        tools[tool.key] = nil
-        tool.key, tool.originTab = key, destination
-        tools[key] = tool
-    end
+    if not target then return "fallback", nil end
     local requestPane = sourcePane(cx, target)
     local request = {
         host = tool.host, hostKind = "local", session = tool.session,
         pane = target, cwd = requestPane.cwd, tab = destination, explicit = true,
         anchor = target,
     }
+    local oldKey, oldOriginTab, oldRequest = tool.key, tool.originTab, tool.request
+    if key ~= oldKey then
+        tools[oldKey] = nil
+        tool.key, tool.originTab = key, destination
+        tools[key] = tool
+    end
     tool.request = request
     local displayed, displayError = displayTool(cx, tool, request)
-    if not displayed then return "failed", displayError end
+    if not displayed then
+        local actual = liveTool(cx, tool)
+        if actual and actual.tab == destination then
+            persist(tool)
+        else
+            tools[key] = nil
+            tool.key, tool.originTab, tool.request = oldKey, oldOriginTab, oldRequest
+            tools[oldKey] = tool
+        end
+        return "failed", displayError
+    end
     persist(tool)
     return "restored", nil
 end

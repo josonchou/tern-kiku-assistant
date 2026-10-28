@@ -1038,3 +1038,9 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 - 远程、跨 host 与 Linux：**未验证**；本轮没有可用远程 host，也未在 Linux 运行。
 - 原生空候选 toast：**未验证**，原因见上表。代码级空候选仍通过。
 - 本次 PID 证据来自隔离 Tern GUI 内原生 zsh shell，证明相同 pane 内 shell 进程未重启；未验证 lazygit 或其他受管工具的 GUI 恢复。
+
+### 审查修复补充（2026-10-28）
+
+审查修复后的四套代码级套件全部通过：Bar model 48 checks、Bar navigation 69 checks、tool suite 52 场景／394 checks、agents 133 checks，共 644 checks。新增逻辑分支仅以代码级 fixture 覆盖。
+
+另运行 `python3 tests/bar_native.py`，隔离原生 GUI smoke 通过，产物 `/private/tmp/kiku-bar-native-rzk3onkr/`；该既有驱动覆盖选择器、过滤与取消、跨 tab 导航、停放恢复及单飞，不覆盖本次新增的跨 session、exited、无落点和归属失败分支。既有原生结论与证据未改写。

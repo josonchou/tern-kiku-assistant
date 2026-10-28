@@ -46,8 +46,8 @@ tern.command({
 - `item.parked == false` 且现在已停放 → `toast("error", "目标已停放", "未执行恢复；请重新打开 Kiku Bar。")`。
 - `item.parked == true` 且现在未停放 → 只聚焦其当前位置，不再套用工具布局。
 - 未停放：host 不同先 `cx.hosts:switch(hostId)`；session 不同再 `cx.sessions:switch(sessionId)`；`cx.layout:focus(pane)`。每步 `pcall` 包裹，失败 toast 并停止。
-- 已停放：host 不同先 `cx.hosts:switch(hostId)`。本机且 `restoreSelected` 返回 `"restored"` → 完成；`"failed"` → 完成（工具侧已提示）；`"unmanaged"` → `cx.layout:unpark(pane)`，失败 toast 错误，成功后仅在 `cx.session:focused() ~= pane` 时补一次 `cx.layout:focus(pane)`。远程停放窗格直接原生 `unpark`。
-- 部分完成不改写历史：已 unpark 后失败时不再 park／close／move，只报告。
+- 已停放：host 不同先 `cx.hosts:switch(hostId)`。本机、未 exited 时调用 `restoreSelected`：`"restored"`／`"failed"` 完成处理；`"unmanaged"`／`"fallback"` 走一次原生 `unpark`。已 exited 本机 pane 与远程 pane 不调用 `restoreSelected`，直接原生 `unpark`。原生恢复成功后仅在焦点未到目标时补一次 focus。
+- 部分完成不改写历史：失败不重试、不 park／close，也不通过布局操作回滚；受管恢复的归属记录须按实际落点保持一致。
 
 ## 验收
 
@@ -65,6 +65,7 @@ tern.command({
 
 - `lib/bar.luau` 导出 `M.register(config, configError)` 与 `M.open(cx)`。注册命令 `kiku_bar`（标题“Kiku：快速切换工作窗格”、分组“Kiku 助手”），默认键 `ctrl+cmd+k`；空配置键不绑定快捷键，配置错误只提示并不打开 picker。
 - Picker 打开时一次采集 hosts、sessions、tabs、panes、agents 与焦点，使用 `bar_view.build` 生成快照；空列表提示后复位，不调用 `pick`。重复打开保持单飞。确认回调使用 `nextCx`，所有确认、取消、异常、picker 错误及空候选出口复位。
-- 选择时按 pane ID 重读 panes、hosts、tabs、sessions、当前 host 与焦点；依次拒绝窗格关闭、主机归属变化／歧义、远程断连、普通项变停放。未停放项按 host → session → focus 操作；已停放项先切 host，本机交由 `restoreSelected` 的 `restored`／`failed`／`unmanaged` 三态分派，远程及未受管项使用原生 `unpark`，只在焦点未到目标时补一次 focus。部分失败只报告，不回滚已完成操作。
-- 验证通过：`python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau`（61 checks）；`python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau`（48 checks）；`python3 tests/code_validation.py --luau /opt/homebrew/bin/luau`（49 cases，输出各 case checks）；`python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau`（133 checks）。
+- 选择时按 pane ID 重读 panes、hosts、tabs、sessions、当前 host 与焦点；依次拒绝窗格关闭、主机归属变化／歧义、远程断连、普通项变停放。未停放项按 host → session → focus 操作；已停放项本机未 exited 时按 restoreSelected 四态分派，exited 本机 pane 与远程 pane 直接原生 unpark；fallback／unmanaged 原生恢复，failed 不 unpark。失败不重试、不回滚布局，受管工具的归属记录按实际落点收敛。
+- 本轮回归覆盖 fallback 原生 unpark、exited 直达原生 unpark、failed 不 unpark；原生 GUI 是否重跑见本 ticket 本轮 Result。
+- 审查修复验证：`tests/bar_nav.py` 69 checks 通过；四套代码级测试共 644 checks 全绿。隔离原生 GUI smoke 通过（既有场景，未覆盖本轮新增分支），产物 `/private/tmp/kiku-bar-native-rzk3onkr/`。
 - 跨 host 行为仅按 SDK 契约由 fake SDK 验证；未做远程实机验证。

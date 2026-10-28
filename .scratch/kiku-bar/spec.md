@@ -24,7 +24,7 @@ Status: in-progress
 
 - `lib/bar_view.luau`（新，纯函数，不 `require("tern")`）：`M.build(opts) -> {Item}`；opts 见 ticket 01。禁止读／写 kv、启动 timer、访问 `cx`。
 - `lib/bar.luau`（新）：`M.register(config, configError)` 注册命令；`M.open(cx)` 供测试直接调用。负责采集、picker、核验、导航与恢复分派；只使用传入的 `cx`，不注册常驻定时器或事件。
-- `lib/tools.luau`（改）：新增 `M.restoreSelected(cx, paneId) -> ("restored" | "unmanaged" | "failed", string?)`。`lib/bar.luau` 只按返回值决定是否改走原生 `unpark`。
+- `lib/tools.luau`（改）：新增 `M.restoreSelected(cx, paneId) -> ("restored" | "unmanaged" | "fallback" | "failed", string?)`。受管恢复会先进入所属 session 并核实；exited 窗格或无可用布局落点返回 `fallback`，由 `lib/bar.luau` 交给原生 unpark。
 - `lib/config.luau` 与 `config.json`：新增 `barKeybinding`，默认 `ctrl+cmd+k`。
 - `window.luau`：在 `toolsModule.register(...)` 之后同步 `require("./lib/bar").register(config, configError)`；`plugin.toml` 不变（没有新 Block）。
 - Item 字段（picker 透传与核验身份）：`label`、`detail`、`icon`、`current`、`pane`、`hostId`、`hostKind`、`sessionId`、`tab`、`parked`、`priority`、`agent`。核验只能依赖这些字段与实时 SDK 快照，不得依赖 label 文本或列表位置。

@@ -169,7 +169,10 @@ local tern = {
     end },
 }
 cx.hosts = { current = function() return { id = 7, kind = "local" } end }
-cx.sessions = { current = function() return { id = state.currentSession } end }
+cx.sessions = {
+    current = function() return { id = state.currentSession } end,
+    switch = function(_, id) state.currentSession = id; return true end,
+}
 cx.session = {
     focused = function() return state.focus end,
     pane = function(_, id) return state.panes[id] end,
