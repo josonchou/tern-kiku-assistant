@@ -80,30 +80,40 @@ local function tiledTarget(cx, tab, excluding, preferred)
 end
 
 local function displayTool(cx, tool, request)
-    if not requestValid(cx, request) then return false end
+    if not requestValid(cx, request) then return false, "来源已变化；未恢复或移动任何工具。" end
     local current = liveTool(cx, tool)
     local preferred = request.anchor or tool.anchor
     local target = tiledTarget(cx, tool.originTab, tool.pane, preferred)
     if not current or not target then
-        cx:toast("error", "无法确定工具布局目标", "工具保留原状；请在归属标签页恢复后重试。")
-        return false
+        local reason = "无法确定工具布局目标"
+        cx:toast("error", reason, "工具保留原状；请在归属标签页恢复后重试。")
+        return false, reason
     end
     if current.parked then
         local ok, err = cx.layout:unpark(tool.pane, { focus = false })
-        if not ok then cx:toast("error", "无法恢复工具", err); return false end
+        if not ok then
+            local reason = tostring(err or "无法恢复工具")
+            cx:toast("error", "无法恢复工具", reason)
+            return false, reason
+        end
         current = liveTool(cx, tool)
     end
     if not current then return false end
     if current.tab ~= tool.originTab then
         local ok, err = cx.layout:move_to_tab(tool.pane, tool.originTab, { focus = false })
-        if not ok then cx:toast("error", "无法将工具带回归属标签页", err); return false end
+        if not ok then
+            local reason = tostring(err or "无法将工具带回归属标签页")
+            cx:toast("error", "无法将工具带回归属标签页", reason)
+            return false, reason
+        end
     end
     -- Both tool kinds use the same floating presentation, so reuse follows the
     -- scratch-terminal path even after a manual dock or move.
     local ok, err = cx.layout:float(tool.pane, target, "br", { focus = true })
     if not ok then
-        cx:toast("error", "无法恢复工具默认布局", err)
-        return false
+        local reason = tostring(err or "无法恢复工具默认布局")
+        cx:toast("error", "无法恢复工具默认布局", reason)
+        return false, reason
     end
     tool.anchor = target
     cx.layout:focus(tool.pane)
@@ -724,6 +734,96 @@ local function restore(cx)
         displayTool(pickedCx, tool, request)
         persist(tool)
     end)
+end
+
+function M.restoreSelected(cx, paneId)
+    adoptRecords(cx)
+    local tool = byPane[paneId]
+    if not tool then return "unmanaged", nil end
+    local function failed(reason)
+        cx:toast("error", "无法恢复工具", reason)
+        return "failed", reason
+    end
+    local host = cx.hosts:current()
+    if host.kind ~= "local" or host.id ~= tool.host then
+        return failed("工具身份未确认；未恢复或移动任何工具。")
+    end
+    local currentSession = cx.sessions:current()
+    if not currentSession or currentSession.id ~= tool.session then
+        local ok, switched, switchError = pcall(function()
+            return cx.sessions:switch(tool.session)
+        end)
+        if not ok or switched == false then
+            return failed(tostring(ok and switchError or switched or "无法切换到工具所属会话。"))
+        end
+        local checked, session = pcall(function() return cx.sessions:current() end)
+        if not checked or not session or session.id ~= tool.session then
+            return failed("无法确认工具所属会话；未恢复或移动任何工具。")
+        end
+    end
+    if not managedNow(cx, tool) then
+        return failed("工具身份未确认；未恢复或移动任何工具。")
+    end
+    local pane = liveTool(cx, tool)
+    if not pane then return failed("工具窗格不存在；未恢复任何工具。") end
+    if pane.exited ~= nil then return "fallback", nil end
+    if pane.parked ~= true then return failed("工具未停放；未移动任何工具。") end
+
+    local session = cx.sessions:current()
+    local tabs = cx.session:tabs()
+    local function belongs(tabId)
+        for _, tab in ipairs(tabs) do
+            if tab.id == tabId and tab.session == tool.session then return true end
+        end
+        return false
+    end
+    local destination = belongs(tool.originTab) and tool.originTab or nil
+    local focused = cx.session:focused()
+    local focusedTab = focused and cx.session:tab_of(focused)
+    if not destination and belongs(focusedTab) then destination = focusedTab end
+    if not destination then
+        for _, tab in ipairs(tabs) do
+            if tab.session == session.id then destination = tab.id; break end
+        end
+    end
+    if not destination then return "fallback", nil end
+
+    local key = tupleKey(destination, tool.cwd, tool.kind)
+    local conflict = tools[key]
+    if conflict and conflict ~= tool then
+        return failed("该归属已有同类工具")
+    end
+
+    local preferred = belongs(focusedTab) and focusedTab == destination and focused or nil
+    local target = tiledTarget(cx, destination, tool.pane, preferred)
+    if not target then return "fallback", nil end
+    local requestPane = sourcePane(cx, target)
+    local request = {
+        host = tool.host, hostKind = "local", session = tool.session,
+        pane = target, cwd = requestPane.cwd, tab = destination, explicit = true,
+        anchor = target,
+    }
+    local oldKey, oldOriginTab, oldRequest = tool.key, tool.originTab, tool.request
+    if key ~= oldKey then
+        tools[oldKey] = nil
+        tool.key, tool.originTab = key, destination
+        tools[key] = tool
+    end
+    tool.request = request
+    local displayed, displayError = displayTool(cx, tool, request)
+    if not displayed then
+        local actual = liveTool(cx, tool)
+        if actual and actual.tab == destination then
+            persist(tool)
+        else
+            tools[key] = nil
+            tool.key, tool.originTab, tool.request = oldKey, oldOriginTab, oldRequest
+            tools[oldKey] = tool
+        end
+        return "failed", displayError
+    end
+    persist(tool)
+    return "restored", nil
 end
 
 function M.register(config, executableResolver, loadConfigError)
