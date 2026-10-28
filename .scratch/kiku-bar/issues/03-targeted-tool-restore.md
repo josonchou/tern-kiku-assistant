@@ -1,6 +1,6 @@
 # 03 受管工具定向恢复
 
-Status: ready-for-agent
+Status: claimed
 Type: task
 Blocked by: none
 Spec: ../spec.md
@@ -47,3 +47,12 @@ function M.restoreSelected(cx, paneId): ("restored" | "unmanaged" | "failed", st
 ## 实施
 
 先读取 `tdd` 与 `../spec.md`，复用 `displayTool`、`tiledTarget`、`tupleKey`、`persist`，不要复制第三份恢复逻辑。
+
+## Result
+
+- 新增 `M.restoreSelected(cx, paneId)`，先认领受管记录并以 `byPane` 判定 unmanaged；未受管窗格返回 `("unmanaged", nil)`，不 toast、不 unpark。
+- 目标标签页优先使用仍属于工具 session 的 `originTab`；否则使用当前聚焦窗格标签页，再否则当前 session 的首个标签页；没有可用标签页时失败，不创建 tab。
+- 冲突的存活同类工具会导致 `failed`，不改变双方现场。身份不匹配、已退出／未停放、无 tiled target 或展示步骤失败均保留现状；展示部分失败不回滚已 unpark 状态，不关闭、重停或重试。成功后持久化。原 `restore_tools` picker 行为未改。
+- 新增 CASES：`bar_restore_managed_tool_returns_origin_tab`、`bar_restore_orphan_reassigns_tab`、`bar_restore_conflict_stops_without_switching`、`bar_restore_unmanaged_pane_reports_unmanaged`、`bar_restore_identity_change_preserves_site`、`bar_restore_partial_failure_keeps_pane`。
+- 验证：`python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` 全绿，48 个场景通过（原有 42 个及新增 6 个）；新增场景均断言 `state.samples == 0`、未创建程序，非目标窗格未被停放或关闭。
+- 已知限制：本 ticket 的验证使用 SDK fixture；未覆盖原生 GUI、远程 session 与真实 Tern 布局故障。
