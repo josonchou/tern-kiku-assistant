@@ -1000,3 +1000,41 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 | `python3 -m py_compile tests/*.py` | 通过 |
 | 代码级 40 场景（`tests/code_validation.py --luau /opt/homebrew/bin/luau`） | 全部通过；含 `hide_tool` 不注册断言、原生 park 后 `restore_tools` 恢复归属 tab、`open_terminal` 复用、重载认领与孤儿恢复 |
 | 原生 Tern 套件（`tests/tools.py`、`tests/lazygit.py`） | 已改为 `cx.layout:park` 触发，**本轮未运行**（需要隔离 GUI，按用户要求不自动起窗口）；不得视为原生验收 |
+
+## Kiku Bar 代码级与隔离原生验收（2026-10-28）
+
+基线提交：`688461ba45bf9a1fc13ddedd7f1b47ba731381de`（`feat/kiku-bar` 已集成的 Kiku Bar 实现）。
+
+### 代码级套件
+
+在 macOS arm64、Tern 0.9.5、`/opt/homebrew/bin/luau` 下依次执行：
+
+| 命令 | 实际结果 |
+| --- | --- |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 48 checks 通过 |
+| `python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau` | 61 checks 通过 |
+| `python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` | 46 场景、348 checks 通过 |
+| `python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau` | 133 checks 通过 |
+
+共计 590 条代码级 checks、46 个工具场景，全部通过。Bar 导航替身覆盖空候选、单飞、取消无副作用、跨标签页聚焦与选中窗格变化核验；工具场景包含 Bar 定向恢复的受管、孤儿、冲突、身份变化及部分失败边界。
+
+### 原生 GUI
+
+执行 `python3 tests/bar_native.py`。驱动复用 `tests/native_window.py`，在独立私有 config、daemon、control socket 与临时目录中启动正常 Tern GUI，链接当前工作区插件并执行 `reload_plugins`；未连接或重载用户实例。驱动包含 21 项场景状态断言，ctl 与 Carly helper 各另有 1 项调用成功断言。
+
+| 场景 | 结果与证据 |
+| --- | --- |
+| 命令打开选择器 | 通过；三行与 2 个 terminal + 1 个真实 Git block 候选一致；`01-picker-state.json`、`01-picker-tree.json`、`shots/tern/live/bar-picker.png` |
+| 输入 pane ID 过滤后 Esc | 通过；只剩一个匹配项，取消前后焦点、标签页与 pane 列表一致；`02-filtered-state.json`、`02-cancel-before.json`、`02-cancel-after.json`、`shots/tern/live/bar-filtered.png` |
+| 选择另一标签页的窗格 | 通过；焦点落到目标 pane，pane 未停放，tab 数未增加；`03-navigation-state.json`、`03-navigation-tree.json`、`shots/tern/live/bar-navigation.png` |
+| 停放窗格后从 Bar 恢复 | 通过；恢复并聚焦同一 pane，park 前后 zsh shell PID 均为 `92062`，未重启；`04-parked-inventory.json`、`04-restored-pane.json`、`04-process-before.json`、`04-process-after.json`、`04-restore-tree.json`、`shots/tern/live/bar-restored.png` |
+| 连续触发单飞 | 通过；picker 的 mode/query/rows/selected 保持一致，界面树只有一个 picker 且显示单飞提示；`05-single-flight-state.json`、`05-single-flight-tree.json` |
+| 空候选提示 | **未验证**。真实窗口至少保留一个可选 shell；本地 Tern GUI 无法在不改变宿主生命周期的情况下构造“无可选 pane”的窗口。记录：`06-empty-unverified.json`。模型及导航代码级空候选路径已由上述 suites 验证。 |
+
+原生产物根目录：`/private/tmp/kiku-bar-native-g02p5qop/`，包括私有 `instance/native-tern.log`、daemon/Tern 日志、Ctl state/tree JSON、截图及布局 JSON。该轮无原生场景失败；此前调试轮次出现按 pane ID 过滤 parked 项不命中，最终驱动改为从真实 picker 列表选择已标记“已停放”的项，未修改生产代码或弱化断言。
+
+### 未验证范围与限制
+
+- 远程、跨 host 与 Linux：**未验证**；本轮没有可用远程 host，也未在 Linux 运行。
+- 原生空候选 toast：**未验证**，原因见上表。代码级空候选仍通过。
+- 本次 PID 证据来自隔离 Tern GUI 内原生 zsh shell，证明相同 pane 内 shell 进程未重启；未验证 lazygit 或其他受管工具的 GUI 恢复。
