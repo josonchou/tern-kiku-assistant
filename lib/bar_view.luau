@@ -56,10 +56,10 @@ local function statusOf(pane, agent)
         }
         return statuses[agent.state] or "状态未知"
     end
-    if pane.kind == "terminal" then
-        if pane.exited ~= nil and pane.exited ~= false then return "已退出" end
-        if pane.busy == true or pane.running == true then return "运行中" end
-        if pane.busy ~= nil or pane.running ~= nil then return "空闲" end
+    if pane.kind == "terminal" or pane.kind == "agent" then
+        if pane.exited ~= nil then return "已退出" end
+        if pane.busy == true or pane.running ~= nil then return "运行中" end
+        if pane.busy == false or pane.at_prompt == true then return "空闲" end
         return "状态未知"
     end
     return "面板"

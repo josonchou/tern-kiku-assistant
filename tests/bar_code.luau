@@ -141,6 +141,12 @@ return function(view, eq)
         })[1].icon
     end
     eq(iconFor("/bin/codex"), "app-codex", "codex icon mapping")
+    eq(view.build({ panes = {
+        { pane = 71, kind = "terminal", running = { line = "working", ms = 12 } },
+    } })[1].detail, "运行中", "running record means terminal is running")
+    eq(view.build({ panes = {
+        { pane = 72, kind = "agent" },
+    } })[1].detail, "状态未知", "agent pane without AgentBlock has unknown status")
     eq(iconFor("/bin/hermes"), "app-hermes", "hermes icon mapping")
     eq(iconFor(nil), "app-omp", "unknown Agent command icon fallback")
 end

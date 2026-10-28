@@ -70,6 +70,6 @@ Item 字段：`label`、`detail`、`icon`、`current`、`pane`、`hostId`、`hos
 - 新增文件：`lib/bar_view.luau`、`tests/bar_code.luau`、`tests/bar_validation.py`。
 - `M.build(opts)` 输入一次性快照：`panes`、`agents`、`tabs`、`sessions`、`hosts` 与可选 `focusedPane`；输出按 picker 契约排列的 item 列表，包含 label/detail/icon/current 及窗格、主机、会话、标签页、停放、priority、Agent 等身份字段。模块不 require Tern 或 `agent_view`，不修改输入。
 - 排序按 priority → current host → current session → 未停放 → tab position → pane id；相同 pane ID 在多个不同 host 中出现时主机身份留空，不猜测。
-- 验证：`python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` 输出 `checks=46`；`python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau` 输出 `checks=133`；`python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` 全部列出的 40 个场景通过。Bar 测试覆盖过滤、歧义归属、连接状态、停放与退出、展示文本、图标、priority、同级排序、身份缺失与空输入。
+- 验证：`python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` 输出 `checks=48`；`python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau` 输出 `checks=133`；`python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` 全部列出的 40 个场景通过。Bar 测试覆盖过滤、歧义归属、连接状态、停放与退出、展示文本、图标、priority、同级排序、身份缺失与空输入，并回归终端运行记录及缺少 AgentBlock 的 agent pane 状态。
 - 实现提交：`77d1730`（`feat(bar): 新增工作窗格候选模型`）。
 - 已知限制：验证使用假快照，不代表 Tern 原生 picker 或远程 host 的实机验收；停放窗格没有 tab/session 信息时仅显示 host 与“已停放”，不推断其原归属。
