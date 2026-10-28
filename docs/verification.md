@@ -1041,6 +1041,6 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 
 ### 审查修复补充（2026-10-28）
 
-审查修复后的四套代码级套件全部通过：Bar model 48 checks、Bar navigation 69 checks、tool suite 52 场景／394 checks、agents 133 checks，共 644 checks。新增逻辑分支仅以代码级 fixture 覆盖。
+审查修复后的四套代码级套件全部通过：Bar model 48 checks、Bar navigation 69 checks、tool suite 51 场景／383 checks、agents 133 checks，共 633 checks。新增逻辑分支仅以代码级 fixture 覆盖。
 
 另运行 `python3 tests/bar_native.py`，隔离原生 GUI smoke 通过，产物 `/private/tmp/kiku-bar-native-rzk3onkr/`；该既有驱动覆盖选择器、过滤与取消、跨 tab 导航、停放恢复及单飞，不覆盖本次新增的跨 session、exited、无落点和归属失败分支。既有原生结论与证据未改写。

@@ -1,6 +1,6 @@
 # 03 受管工具定向恢复
 
-Status: claimed
+Status: resolved
 Type: task
 Blocked by: none
 Spec: ../spec.md
@@ -47,5 +47,5 @@ function M.restoreSelected(cx, paneId): ("restored" | "unmanaged" | "fallback" |
 - `M.restoreSelected` 返回 `restored` / `unmanaged` / `fallback` / `failed` 四态；跨 session 先切换并核实。exited 与无落点交原生恢复；冲突不改记录。
 - 归属变更经 `displayTool` 后依实际 pane tab 收敛：已经落目标 tab 则持久化新归属，未落则恢复旧 key/originTab 与索引且不持久化，不回滚布局。原 `restore_tools` picker 行为未改。
 - 保留原有六个 Bar 场景并新增跨 session、切换失败、无落点、exited 与两种 float 失败收敛场景。
-- 验证：tool suite 52 场景／394 checks 通过；四套代码级套件合计 644 checks 全绿。隔离原生 GUI smoke 通过（既有 `tests/bar_native.py` 场景，不覆盖本轮新增分支），见 `/private/tmp/kiku-bar-native-rzk3onkr/`。
+- 验证：tool suite 51 场景／383 checks 通过；四套代码级套件合计 633 checks 全绿。隔离原生 GUI smoke 通过（既有 `tests/bar_native.py` 场景，不覆盖本轮新增分支），见 `/private/tmp/kiku-bar-native-rzk3onkr/`。
 - 审查修复说明：跨 session 先切换并核实；exited 与无落点交 Bar 原生 unpark；展示失败根据 pane 实际落点持久化新归属或回滚旧归属索引，内存与持久记录保持一致。

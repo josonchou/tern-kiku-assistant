@@ -1,6 +1,6 @@
 # 02 命令、选择器与导航
 
-Status: claimed
+Status: resolved
 Type: task
 Blocked by: 01
 Spec: ../spec.md
@@ -67,5 +67,5 @@ tern.command({
 - Picker 打开时一次采集 hosts、sessions、tabs、panes、agents 与焦点，使用 `bar_view.build` 生成快照；空列表提示后复位，不调用 `pick`。重复打开保持单飞。确认回调使用 `nextCx`，所有确认、取消、异常、picker 错误及空候选出口复位。
 - 选择时按 pane ID 重读 panes、hosts、tabs、sessions、当前 host 与焦点；依次拒绝窗格关闭、主机归属变化／歧义、远程断连、普通项变停放。未停放项按 host → session → focus 操作；已停放项本机未 exited 时按 restoreSelected 四态分派，exited 本机 pane 与远程 pane 直接原生 unpark；fallback／unmanaged 原生恢复，failed 不 unpark。失败不重试、不回滚布局，受管工具的归属记录按实际落点收敛。
 - 本轮回归覆盖 fallback 原生 unpark、exited 直达原生 unpark、failed 不 unpark；原生 GUI 是否重跑见本 ticket 本轮 Result。
-- 审查修复验证：`tests/bar_nav.py` 69 checks 通过；四套代码级测试共 644 checks 全绿。隔离原生 GUI smoke 通过（既有场景，未覆盖本轮新增分支），产物 `/private/tmp/kiku-bar-native-rzk3onkr/`。
+- 审查修复验证：`tests/bar_nav.py` 69 checks 通过；四套代码级测试共 633 checks 全绿。隔离原生 GUI smoke 通过（既有场景，未覆盖本轮新增分支），产物 `/private/tmp/kiku-bar-native-rzk3onkr/`。
 - 跨 host 行为仅按 SDK 契约由 fake SDK 验证；未做远程实机验证。

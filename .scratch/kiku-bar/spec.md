@@ -1,6 +1,6 @@
 # Kiku Bar 快速查看与切换
 
-Status: in-progress
+Status: resolved
 
 ## 授权与来源
 
@@ -55,3 +55,11 @@ Status: in-progress
 ## 完成规则
 
 全部 tickets 解决并完成代码级与可行的原生验证后，将本规范标记为 `Status: resolved`。远程实机、跨主机与屏幕锁定等未覆盖项必须在对应 ticket 的 Result 中明确说明。
+
+## 完成记录
+
+- 集成分支 `feat/kiku-bar` 合并全部 tickets 与代码审查修复；实现落点为 `lib/bar_view.luau`、`lib/bar.luau`、`lib/tools.luau` 的 `restoreSelected`、`lib/config.luau` 与 `config.json` 的 `barKeybinding`、`window.luau` 的注册。
+- 最终代码级验证：`tests/bar_validation.py` 48 checks、`tests/bar_nav.py` 69 checks、`tests/code_validation.py` 51 场景／383 checks、`tests/agents_validation.py` 133 checks，合计 633 checks 全绿。
+- 原生验证：`tests/bar_native.py` 在隔离 Tern GUI 中通过选择器唤出、过滤后 Esc、跨 tab 导航、停放恢复（同 pane、同 zsh PID 未重启）与单飞；审查修复后再次运行同一驱动通过。证据见 `docs/verification.md`。
+- 代码审查修复：跨 session 受管工具先切换并核实所属 session；已退出或无布局落点交原生恢复；展示失败按实际落点持久化或回滚归属记录。
+- 未验证：远程／跨 host 导航与恢复、Linux、原生空候选提示，以及受管工具在 GUI 中的跨 session／exited／无落点分支（仅代码级覆盖）。
