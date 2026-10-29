@@ -1,36 +1,31 @@
 -- 父级 .tn-pane::after 强描边无法仅用插件 CSS 按 pane 身份排除：pane
 -- 没有身份属性、不支持 :has，且 CSS 没有祖先选择器；故保留强外框，
 -- 仅在侧栏内部提供弱焦点标记。
--- Installed as a global sheet so every window draws the same active-block
--- outline; the accent token follows the user's current light or dark theme.
+-- Only active, unzoomed panes get a custom outline; every other state keeps
+-- the host's styling. The accent token follows the current light or dark theme.
 local M = {}
 
 M.activeBlock = [[
-.tn-stage .tn-pane.multi:is(.on, .was):not(.headed) .tn-body::before,
-.tn-stage .tn-pane.headed.multi:is(.on, .was) .tn-head::before {
+.tn-stage .tn-pane.on.multi:not(.headed):not(.zoomed) .tn-body::before,
+.tn-stage .tn-pane.on.headed.multi:not(.zoomed) .tn-head::before {
     display: none;
 }
-.tn-stage .tn-pane:not(.pip)::after {
+.tn-stage .tn-pane.on:not(.pip):not(.zoomed)::after {
     content: "";
     position: absolute;
     inset: 0;
     z-index: 80;
     border-radius: 12px;
     pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.18s var(--ease);
     box-shadow:
         inset 0 0 0 2px rgb(from var(--accent) r g b/78%),
         inset 0 0 18px -7px rgb(from var(--accent) r g b/55%);
 }
-.tn-stage .tn-pane.on:not(.pip)::after {
-    opacity: 1;
-}
-html.lay-float .tn-stage .tn-pane:not(.pip)::after,
-html.lay-studio .tn-stage .tn-pane:not(.pip)::after {
+html.lay-float .tn-stage .tn-pane.on:not(.pip):not(.zoomed)::after,
+html.lay-studio .tn-stage .tn-pane.on:not(.pip):not(.zoomed)::after {
     inset: 4px;
 }
-.tn-stage .tn-pane.pip.on::after {
+.tn-stage .tn-pane.pip.on:not(.zoomed)::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -40,6 +35,56 @@ html.lay-studio .tn-stage .tn-pane:not(.pip)::after {
     box-shadow:
         inset 0 0 0 2px rgb(from var(--accent) r g b/78%),
         inset 0 1px 0 var(--glass-hi);
+}
+]]
+
+M.kikuBar = [[
+#pick .tn-pk[aria-label^="Kiku Bar: "] {
+    width: min(800px, calc(100vw - 48px));
+}
+.tn-pk[aria-label^="Kiku Bar: "] .ck-item {
+    --kiku-title-line-height: 21px;
+    position: relative;
+    height: auto;
+    min-height: 42px;
+    /* Reserve the native check slot on every row so detail edges align. */
+    padding: 8px 36px 8px 10px;
+    align-items: flex-start;
+}
+.tn-pk[aria-label^="Kiku Bar: "] .tn-pk-check {
+    position: absolute;
+    right: 10px;
+    top: var(--kiku-title-line-height);
+    transform: translateY(-50%);
+}
+.tn-pk[aria-label^="Kiku Bar: "] .ck-label {
+    --kiku-detail-width: clamp(88px, 9vw, 112px);
+    /* Preserve the title/metadata break and ellipsize each line independently. */
+    display: block;
+    /* Keep detail inside the clip box, but outside the label's text content. */
+    max-width: none;
+    padding-right: calc(var(--kiku-detail-width) + 12px);
+    margin-top: 2px;
+    overflow: hidden;
+    white-space: pre;
+    overflow-wrap: normal;
+    line-height: var(--kiku-title-line-height);
+    line-clamp: 2;
+    text-overflow: ellipsis;
+}
+.tn-pk[aria-label^="Kiku Bar: "] .ck-sub {
+    /* Status leads the text; truncate optional metadata instead of growing rows. */
+    position: absolute;
+    display: block;
+    top: 10px;
+    right: 36px;
+    width: var(--kiku-detail-width);
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    line-clamp: 1;
+    text-overflow: ellipsis;
+    text-align: right;
 }
 ]]
 

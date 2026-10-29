@@ -131,12 +131,9 @@ def run():
         save("01-picker-state", picked)
         picker_tree = ctl("tree")
         save("01-picker-tree", picker_tree)
-        label_dump = ctl("dump .tn-pk .ck-label")
-        save("01-label-layout", label_dump)
-        for element in label_dump.get("elements", []):
-            font_size = float(element["fontSize"].removesuffix("px"))
-            assert element["rect"][3] < 2 * font_size, (
-                "label 不应折成第二行", element)
+        detail_dump = ctl("dump .tn-pk .ck-sub")
+        save("01-detail-layout", detail_dump)
+        detail_font_size = float(detail_dump["elements"][0]["fontSize"].removesuffix("px"))
         rows = [node for node in _walk(picker_tree.get("tree", []))
                 if "tn-pk-item" in node.get("class", "").split()]
         for row in rows:
@@ -144,11 +141,22 @@ def run():
             detail = next(child for child in label["children"] if child.get("class") == "ck-sub")
             assert SESSION_NAME not in label.get("text", ""), label
             assert SESSION_NAME in detail.get("text", ""), detail
-            assert abs(detail["rect"][1] - label["rect"][1]) < label["rect"][3] / 2, (
-                "状态与 session 必须和 label 在同一行", label, detail)
+            row_x, row_y, row_width, row_height = row["rect"]
+            label_x, label_y, label_width, label_height = label["rect"]
+            detail_x, detail_y, detail_width, detail_height = detail["rect"]
+            row_right = row_x + row_width
+            row_bottom = row_y + row_height
+            detail_right = detail_x + detail_width
+            detail_bottom = detail_y + detail_height
+            # The label's clip box includes padding for its nested right column.
+            assert detail_x > label_x and detail_right <= label_x + label_width, (label, detail)
+            assert detail_y >= label_y and detail_bottom <= label_y + label_height, (label, detail)
+            assert detail_x >= row_x and detail_right <= row_right, (row, detail)
+            assert detail_y >= row_y and detail_bottom <= row_bottom, (row, detail)
+            assert detail_height < 2 * detail_font_size, ("辅助信息不应撑高 detail 行", detail)
         save("01-picker-shot", ctl("shot bar-picker"))
 
-        # Session metadata is visible in detail, but no longer part of native filtering.
+        # Session metadata stays in detail data, may truncate visually, and is not searchable.
         ctl("type " + json.dumps(SESSION_NAME))
         session_filtered = wait_for(lambda value: value.get("picker")
                                     and value["picker"].get("rows") == 0,

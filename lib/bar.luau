@@ -235,7 +235,7 @@ local function openPicker(cx, token, snapshot)
     end
     local ok, picker = pcall(function()
         return cx:pick({
-            placeholder = "Search panes and agents",
+            placeholder = "Kiku Bar: Search panes and agents",
             icon = "list",
             action = "jump",
             items = items,

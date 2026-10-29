@@ -85,6 +85,29 @@ return function(view, eq)
     eq(byPane[6].icon, "terminal", "terminal icon")
     eq(byPane[1].current, true, "focused pane is marked current")
 
+    -- Break at the field boundary, never at punctuation inside the source title.
+    local splitPane = {
+        pane = 80, kind = "terminal", title = "标题·内部片段 ▣source",
+        tab = 81, cwd = "/work/project",
+    }
+    local splitOpts = {
+        panes = { splitPane },
+        tabs = { { id = 81, name = "Demo tab" } },
+        branches = { ["/work/project"] = "feature/branch" },
+    }
+    local splitLabel = view.build(splitOpts)[1].label
+    eq(splitLabel:find("\n", 1, true), #splitPane.title + 1,
+        "metadata starts after the complete source title")
+    eq(select(2, splitLabel:gsub("\n", "")), 1, "one field boundary creates exactly two lines")
+    splitOpts.tabs = {}
+    splitLabel = view.build(splitOpts)[1].label
+    eq(splitLabel:find("\n", 1, true), #splitPane.title + 1,
+        "missing tab still starts remaining metadata on the second line")
+    splitPane.cwd = nil
+    splitLabel = view.build(splitOpts)[1].label
+    eq(splitLabel:find("\n", 1, true), nil, "no metadata creates no empty second line")
+    eq(splitLabel, splitPane.title, "source title punctuation remains unchanged")
+
     -- A second host names hosts on every known row and keeps ambiguity explicit.
     opts.hosts[#opts.hosts + 1] = { id = "remote", kind = "remote", state = "connected",
         name = "备用", panes = { 9 } }

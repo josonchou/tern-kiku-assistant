@@ -300,7 +300,7 @@ https://github.com/jesseduffield/lazygit/blob/17cb09fa7b08bc96d9f0e81b91f4720fc1
 - `Ctrl+B → Shift+Q` 与“Kiku：恢复收起的工具”现在同时管理 lazygit 和临时终端；普通 pane 不会被这些动作关闭。收起使用 Tern 原生 **Park pane**，插件不再注册 `Ctrl+B → q`（见文末「收起改由 Tern 原生 park（2026-10-27）」）。（结束确认文案已在文末“工具身份改按 pane 生命周期”改为实时 pane 信息，不再区分程序名。）
 - lazygit 在创建 pane 前先用已解析的 Git 执行 `-C <启动目录> rev-parse --is-inside-work-tree`；不是 Git 仓库、检查超时或来源在检查期间变化时直接提示并停止，不创建 pane、不启动 lazygit。临时终端不受此限制。
 - 同一固定归属（创建时 tab + 启动目录 + 工具类型）仍各保留一个实例；两类工具可以在同一标签页共存，原生 park 作用于聚焦窗格，插件不再提供收起时的歧义拒绝。
-- 激活 block 由 `lib/style.luau` 通过 `tern.css("active-block", …)` 安装全局样式：使用主题 `--accent` 色的 2px 圆角描边，并移除 Tern 原先在激活 block 顶部绘制的 1px 渐变线。tiled 与 PiP 聚焦时也显示描边；float／studio 布局按 4px 内边距对齐卡片。
+- 激活 block 由 `lib/style.luau` 通过 `tern.css("active-block", …)` 安装全局样式：使用主题 `--accent` 色的 2px 圆角描边，并移除 Tern 原先在激活 block 顶部绘制的 1px 渐变线。tiled 与 PiP 聚焦时也显示描边；float／studio 布局按 4px 内边距对齐卡片。**2026-10-29 收窄范围**：上述覆盖仅作用于激活且未 zoom 的 block；非激活（含 `.was`）与 `.zoomed` 状态完整保留官方样式，不创建插件透明描边层或保留淡出，退出 zoom 后按实时焦点恢复描边。
 - Tern 0.9.5 的窗口插件 API 不暴露 PiP 的 `expand`／`resize`，场景脚本里的 `pip expand` 也不能通过 `cx:action` 或 `cx.actions:run` 调用。因此插件只能以 `focus` 模式打开（原生最大标准尺寸），自动展开到整块仍需要用户双击或使用原生交互；本轮不采用固定视口尺寸的 CSS 覆盖来伪造“最大化”，避免遮挡其他 pane 和破坏 PiP 拖动／停靠。
 - 仍仅支持本机 macOS/Linux，依赖解析、worktree 流程和用户快捷键覆盖规则不变；身份与安全模式见文末“工具身份改按 pane 生命周期”。
 
@@ -615,15 +615,15 @@ Tern 0.9.5 的默认层已把 `ctrl+cmd+k` 分配给 `switch_session`（Preferen
 - 该调整只改默认值，不改变命令 ID、范围、排序或恢复行为。
 
 
-## Kiku Bar 视觉与国际化（2026-10-28，最终采用官方原生样式）
+## Kiku Bar 视觉与国际化（2026-10-29：固定分行、字段留白与独立宽度）
 
-先按 `.scratch/kiku-bar/style-preview.html` 与隔离 Tern 原生截图实现过自定义单行布局与深色面板；用户随后要求恢复官方样式，最终版本因此**不覆盖** `cx:pick` 的任何 CSS，只保留字段组装。`cx:pick` 仍是未列入官网文档、但本机 SDK 与原生实例已验证可用的接口。
+2026-10-28 曾按 `.scratch/kiku-bar/style-preview.html` 实现自定义面板，随后按用户要求恢复官方外观。2026-10-29 先按新增要求实现“detail 靠右且完整展示、label 超长省略”；同日用户调整为“只保证工作状态完整，其他信息空间不足可隐藏”，并明确“内容紧凑”指字段之间的空白，而不是整个 item 的样式。缩小字号、行高、图标和 item 间距的中间改动已撤销。随后用户明确标题与元信息固定分行，并要求适度拉开元信息字段、只加宽 Kiku Bar；当前保留原生位置、色彩、主题和外壳，仅对保留名称前缀内的 picker 调整宽度与文字列，不影响其他名称的 `cx:pick`。`cx:pick` 沿用此前确认的本机 SDK 入口。
 
-- **实现范围**：`lib/style.luau` 的 `M.kikuBar` 与 `window.luau` 的 `tern.css("kiku-bar", …)` 注册已删除，入口 `icon` 回到原生默认 `list`。选择器完全使用 Tern 原生尺寸、位置、玻璃质感、行高与主题 token，不再依赖 `tn-pk`／`ck-*` 内部类名。
-- **能力边界**：Tern 0.9.5 的 `PickItem` 仅有 `label`、`detail` 两个纯文本槽；额外字段仅随结果回传，不生成可定位的 DOM 属性，HTML 标签原样显示。因此不采用按筛选后行号映射样式、伪造富文本或隐式新建 Block 的方案。
-- **单行内容**：`label` 依次组合 `pane.title`、tab 标题、`⎇ branch` 与 cwd basename，不主动插入换行；空标题用类型／程序及 pane 编号回退，按需补充 `parked` 与主机。空值省略，目录尾斜线归一化，根目录保留 `/`。停放项不采用残留 tab，也不推测原 session。超出原生可用宽度时按原生规则整体省略。
-- **detail**：按 `status · session name` 拼接，状态在前；只有其中一个非空值时不添加分隔符，均为空时不显示。保留 waiting／error／working／idle／exited 的现有判定及优先级，unknown 不显示；留空不等于空闲，原生非运行时 pane 不虚构状态。原生把 `detail` 渲染为 `label` 内的行内小字，超长时随行尾省略，因此不提供独立状态列，也不承诺仅隐藏 session 段。
-- **current 与导航选中**：完全由原生表达——行尾对钩表示 `current`（来源窗格），`aria-selected` 表示当前导航项；底纹、内条与颜色均取自宿主主题，亮／暗主题各自一致。不另建焦点窗格记录，也不覆盖原生指示。
+- **实现范围与隔离**：`lib/style.luau` 的 `M.kikuBar` 由 `window.luau` 通过 `tern.css("kiku-bar", …)` 注册。sheet 本身仍是全局 author sheet，但每条规则都包含 `.tn-pk[aria-label^="Kiku Bar: "]`；`lib/bar.luau` 使用 `Kiku Bar: Search panes and agents` 作为 placeholder。面板宽度为 `min(800px, calc(100vw - 48px))`。本机 Tern 0.9.7 的原生宽度来自 `#pick.anchored .tn-pk`，所以插件宽度规则使用 `#pick .tn-pk[aria-label^="Kiku Bar: "]` 匹配同级优先级、由后加载顺序覆盖，不加 `!important`。placeholder 已原生确认成为 picker 的 `aria-label`，因此不会笼统覆盖 `.tn-pk`。已测其他名称 picker 在加载／移除 Kiku sheet 前后的几何和计算样式不变，对照截图像素差为 0；不是临时覆盖通用 picker 再恢复来伪装隔离。
+- **能力边界与布局**：`PickOptions` 没有 class／style 字段，`PickItem` 的 label／detail 仍为纯文本，也没有逐项颜色、class 或状态样式 hook；保持原生 picker 时不承诺按工作状态着色。不注入 HTML、不重写 DOM、不新建 Block。原生 `.ck-label` 自身持有文本并嵌套 `.ck-sub`；当前用 `white-space: pre` 保留模型添加的固定换行、禁止每行再次软换行，`overflow: hidden` 与 `text-overflow: ellipsis` 分别省略每行，`line-clamp: 2` 限制总行数。label 盒子包含右列，以 `padding-right` 为自身文字预留右列宽度和 12px 间隙；detail 相对条目绝对定位在这块 padding 内，与标题首行对齐。因此既不会把状态裁掉，也不会让长标题覆盖右列。
+- **label**：第一行是完整 `pane.title`（视觉上单行省略），首个元信息字段从第二行开始，按 `▣tab`、`branch`、`cwd basename` 顺序连接；分隔点两侧各留两个空格（`"  ·  "`），拉开不同类型字段，按需补充 `parked` 与主机。分界由字段结构决定，不查找标题中的第一个 `·`，标题自带的分隔符和图标均保留。两行独立省略，长标题不挤占元信息行；没有元信息时不插入空换行。图标后不额外加空格，不压缩源文本内部的空白。空标题用类型／程序及 pane 编号回退。空值连同图标一起省略，目录尾斜线归一化，根目录保留 `/`。停放项不采用残留 tab，也不推测原 session。tab 标记是 Unicode U+25A3，分支／目录是 Nerd Font U+E0A0／U+F07B；使用宿主字体回退，不修改字体配置。
+- **detail 与范围**：按 `status·session name` 拼接，状态在前；只有一个字段时不加分隔符，均为空时不显示。右列右对齐，宽度随 viewport 在 88–112px 范围内变化；完整保留已知工作状态，超长会话等辅助信息按可用宽度省略尾部，不换行，固定与标题首行对齐。字号、图标尺寸、文字行高及图标间距不缩小，存在第二行元信息时条目自然增高。waiting／error／working／idle／exited 的判定及优先级不变，unknown 不显示；源字段原文不截短，搜索字段与候选身份不变。
+- **current 与导航选中**：原生行尾对钩仍表示 `current`，`aria-selected` 仍表示导航选中；只统一预留尾部空间并让对钩、图标与文字垂直对齐。底纹、内条与颜色取自宿主主题，不另建焦点记录。
 - **搜索与排序**：仅 `label` 参与原生过滤，session 与状态在 detail 中不参与搜索。候选身份、关注优先级、主机／session／tab 排序、重复 label 消歧及确认后的安全复核不变。分支仍通过 `cx.git:repo(cwd)` 按本机 cwd 去重收集，300 ms 未返回则省略。
-- **文案**：命令标题保持 `Kiku: Jump to Pane`，占位符、动作名与提示保持英文；内容中的真实项目／会话名不做翻译，其他中文命令不在范围内。
-- **副作用消除**：此前的样式限定在 `.tn-pick .tn-pk`，会连带改变所有插件 `cx:pick` 的居中、尺寸与配色；删除后该影响消失。未修改 Tern 本体或用户全局配置。
+- **文案与名称契约**：命令标题保持 `Kiku: Jump to Pane`，窗口 placeholder 改为 `Kiku Bar: Search panes and agents` 以提供样式命名空间。今后调整提示文案时须保留 `Kiku Bar: ` 前缀。动作名与提示保持英文，真实项目／会话名不翻译，其他中文命令不在范围内。
+- **剩余边界**：CSS 仍依赖宿主的 `#pick`、`tn-pk`／`ck-*` 内部标识，版本变更需原生回归。命名空间限定不等于 SDK 新增了不透明实例 ID；同样使用 `Kiku Bar: ` 名称前缀的 picker 也会匹配，这是本插件保留的名称契约。未修改 Tern 本体或用户全局配置。

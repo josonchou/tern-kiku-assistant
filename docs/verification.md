@@ -1129,3 +1129,173 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 测试改为先保存取消前后完整快照，仅从比较副本中排除 `running.ms`，其余 pane 字段、焦点与所属 tab 仍全量比较；未停止忙碌进程或放宽导航／恢复断言。对照 `/private/tmp/kiku-bar-native-d9n_36u8/02-cancel-before.json` 与 `02-cancel-after.json`，running.ms 从 6736 增至 7843，其余字段一致。该修正与显示层无关，恢复官方样式后继续有效。
 
 未验证：远程／跨 host、Linux、真实 Agent 状态源、原生空候选，以及受管工具跨 session／exited／无落点的 GUI 分支。未重跑与本次显示层无关的工具和 Agent 全套回归。所有 GUI／daemon 均为私有实例并已关闭，未修改用户配置或重载日常窗口；无提交、推送或主分支切换。
+
+## 非激活与 zoom block 恢复官方样式（2026-10-29）
+
+用户要求仅保留普通激活 block 的自定义描边：非激活 block 和 zoom 放大的激活 block 使用 Tern 官方样式，不进一步调整普通激活态的粗细、配色或发光。
+
+- `lib/style.luau`：所有激活描边及顶部渐变线覆盖限定为 `.on:not(.zoomed)`；不再匹配 `.was`。删除作用于全部非 PiP pane 的透明描边层和 180ms 淡出，失焦即交还宿主样式；普通激活态和 PiP 的原有描边参数不变。
+- 真实 Tern `0.9.7 (c2f7563)` 的 zoom pane 带 `.zoomed`；退出 zoom 后该 class 移除。插件不新增焦点记录或 zoom 事件处理。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `luau-compile --null lib/style.luau` | 通过 |
+| Impeccable detector（`lib/style.luau`） | 输出 `[]` |
+| 隔离原生 GUI：tiles／float／studio／rail × light／dark，共 8 组 | 均通过；覆盖有／无 pane header。相对在同一私有实例移除 `active-block` sheet 后的官方基线，非激活与 zoom pane 的 16px 边缘区域像素差均为 0 |
+| zoom 往返 | 8 组均确认进入 zoom 后无插件叠加、退出后恢复原激活描边；往返前后 pane ID 及终端行列保持一致，zoom 中焦点仍为原 pane |
+| 原生左右焦点切换 | 描边跟随新的激活 pane，原 pane 边缘与官方基线像素差为 0 |
+| 原生 PiP 聚焦 | 保留原自定义描边；不是将全部 pane 的描边关闭 |
+| 样式注册 | `plugin:local:kiku:active-block` 正常加载，共 4 条规则 |
+
+对照方式与过程修正：
+
+- 官方 zoom 边缘自身带动态渐变：仅官方样式的两次采样也产生 12,169 个边缘差异像素。通过宿主 `freeze-anims` 固定动画后，同一官方基线重复采样差异为 0，加载本次插件后的 zoom 边缘差异也为 0；未为通过比较而修改官方动画或产品样式。
+- `ctl state.panes` 仅列当前可见 pane，zoom 时会隐藏其他 pane，不能跨 zoom 直接比较这个列表。身份与行列比较改在 zoom 往返后的同状态执行，未将可见性变化误判为关闭 pane。
+- `theme dark anthracite` 只配置暗色主题，不自动切换 appearance；暗色验证另执行官方 `appearance:dark` 动作，并核对实际 dump 的 `theme`，未把浅色截图记为暗色通过。
+
+证据：`/private/tmp/kiku-border-ok9yh_az/border-report.json`、`verified-contact.png`；截图位于同目录 `final/target/shots/tern/live/` 与 `matrix/target/shots/tern/live/`，动画诊断位于 `animation-check/target/shots/tern/live/`。
+
+边界：本轮为桌面原生 CSS 状态验证，未运行浏览器自动化、Linux／远程实机或与描边无关的 worktree／Agent 全套回归。所有私有 GUI／daemon 均已关闭；未修改用户全局配置或主动重载日常窗口，未提交、推送或切换主分支。
+
+## Kiku Bar label 字段图标（2026-10-29）
+
+仅调整 `lib/bar_view.luau` 的 label 文本：`标题 · ▣ 标签页 ·  分支 ·  目录`。`▣` 为 Unicode U+25A3；分支与目录使用 Nerd Font U+E0A0／U+F07B。空字段不添加图标；标题原文、detail、排序、候选身份与导航规则不变，不新增 picker CSS、字体配置或依赖安装。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 59 checks 通过，包括字段搜索内容、缺失信息、同名消歧与目录归一化 |
+| `luau-compile --null lib/bar_view.luau` | 通过 |
+| `python3 tests/bar_native.py` | 通过：原生单行展示、session 不参与过滤、筛选取消、跨 tab 跳转、同 pane／shell PID 停放恢复及单飞 |
+| 本机 Tern 0.9.7 原生字体探针 | 默认 label 字体栈下，`▣`、Nerd Font 分支与目录图标可显示；Unicode U+1F5C0 文件夹符号缺字，未采用它 |
+| 深色原生实际字段与搜索 | 两个独立临时 Git 仓库分别使用 `feature/labels` 与 `main`；图标正常显示，按分支、`oh-my-pi-config` 及中文 tab 名“配置调整”过滤均命中正确的单个候选 |
+| Impeccable detector（`lib/bar_view.luau`） | 输出 `[]` |
+
+证据：`/private/tmp/kiku-bar-native-0a_nkgom/`（原生回归与浅色截图）；`/private/tmp/kiku-label-b7jvakro/`（`decorated-picker-dark.png`、`decorated-dark-tree.json`、`label-search.json` 与字形探针）。
+
+边界：Nerd Font 字形依赖宿主字体回退，本机显示成功不代表其他机器均已安装对应字体；未验证 Linux／远程实机，也未改变选择器宽度、截断或字体。原生空候选分支本次仍记为未验证。所有私有 GUI／daemon 已关闭，未主动重载用户日常窗口；未提交、推送或切换主分支。此前“仅激活且未 zoom 时自定义描边”的改动保持不变。
+
+## Kiku Bar detail 右列完整展示与 label 省略（2026-10-29）
+
+用户要求 detail 靠右且必须完整、label 超长省略。当前只调整 Kiku Bar 的文字列，保留原生面板外壳、尺寸、位置、颜色、主题和交互。
+
+- 本机 Tern 0.9.7（c2f7563）导出的 `PickOptions` 没有 class／style 参数，但 placeholder 同时是 picker 可访问名称；真实 `ctl dump` 已确认 `.tn-pk[aria-label="Search panes and agents"]` 能精确匹配 picker，而不只是匹配输入框。官网 [Supported CSS](https://docs.stencil.so/tern/styles/css.html#selectors) 明确支持属性选择器。
+- 正式 placeholder 为 `Kiku Bar: Search panes and agents`，`M.kikuBar` 所有规则限定到 `.tn-pk[aria-label^="Kiku Bar: "]`；不临时覆盖并恢复通用 `.tn-pk`，也不使用不支持的 `:has()`、`float` 或 HTML 注入。
+- label 自身文本通过块流和 `line-clamp: 1` 省略；detail 作为正常流子块移到预留右列并撑高行，独立取消 clamp、允许任意长单词换行。右列边缘在有／无 current 对钩时一致；空 detail 不虚构内容。数据字段、Nerd Font 图标、搜索、排序和导航安全逻辑不变。
+- `tests/bar_native.py` 删除不再成立的“父 label 盒子必须单行高、detail 必须在同一行”假设，改为右列不覆盖标题、不超出 row、底部未裁剪，并按实际 detail 字号确认长 session 多行。保留 session 不可搜索、取消完整状态比较、跨 tab 跳转、停放后 pane／shell PID 保持和单飞断言。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `luau-compile --null lib/style.luau lib/bar.luau window.luau` | 通过 |
+| `python3 -m py_compile tests/bar_native.py` | 通过 |
+| `python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau` | 62 checks 通过 |
+| `tests/bar_native.py.run()`，运行包为当前实际源码的固定副本 | 完整通过；未改测试逻辑或增加 timeout |
+| light／dark × 实际 viewport 宽 1200／750，共 4 组原生布局 | 通过；实际 viewport 高度均为 1650。右列对齐、长中英文／无空格 detail 全文可见，结尾 `END-完整结尾` 可读；180 个连续 W 的 label 单行省略，空 detail 不造成标题消失 |
+| 搜索与确认 | 可见中文命中仍有原生 mark 高亮；搜索已被视觉省略的 `hiddenBranchToken` 命中正确候选，Enter 返回原候选；Esc 正常取消 |
+| 其他名称 picker 隔离 | 注册／移除 Kiku sheet 前后，其他 picker 几何完全一致，截图不同像素为 0 |
+| 超高 detail | detail 实际高度 1360px、列表视口 320px；经 4 次原生 `a11y scroll-down` 滚动，完整结尾进入视口并取得截图，未截断数据或扩大面板 |
+| Impeccable detector（3 个改动 Luau 文件） | 输出 `[]` |
+| 独立 reviewer | 未发现有证据的阻断项；未代替运行验证 |
+
+### 控制通道超时与验证方式
+
+首次直接链接仓库的 `python3 tests/bar_native.py` 在取消后重新打开时，控制命令超过原有 20 秒等待而超时；已完成的初始布局几何检查通过，日志未出现插件样式或预算错误。该失败保留在 `/private/tmp/kiku-bar-native-toeai71f/`，未当作通过，也未提高 timeout 或删除断言。
+
+随后对同一实现做了两项区分验证：单窗格连续 3 次“打开 → 无结果筛选 → Esc → 重开”均正常；将当前实际 `plugin.toml`、config、window／host 与 lib 原样复制到固定私有运行包、排除仓库元数据和实时源码变化后，完整原生套件通过（`/private/tmp/kiku-bar-native-ekwhit9_/`）。未据此断言 Git 元数据就是超时原因，也未宣称修复宿主控制通道。
+
+### 证据与边界
+
+主要证据目录 `/private/tmp/kiku-detail-probe-mc62q99l/`：`final-smoke-report.json`、`detail-{light,dark}-{1200,750}.png`、相应 search 截图、`unrelated-with-{kiku-sheet,without-kiku-sheet}.png`、`overflow-scroll-report.json`、`detail-overflow-complete-ending.png`。最小复开诊断位于 `/private/tmp/kiku-detail-diag-294jizms/events.json`。
+
+未验证 Linux／远程实机和其他 Tern 版本；内部类名或保留名称前缀改变后需回归。所有私有 GUI／daemon 已关闭；临时 CSS 原型、测试探针插件、SDK 导出及固定运行包均已清理，保留截图／JSON 证据。未主动重载用户日常窗口、修改全局字体或配置，未提交、推送或切换主分支；此前 active-block 激活／zoom 边界保持不变。
+
+## Kiku Bar 内容紧凑与状态优先（2026-10-29，后续调整）
+
+用户将上一节的“detail 全部完整展示”调整为只保证工作状态、辅助信息可省略，并进一步明确：紧凑指 Git、目录等字段之间的内容空白，不是修改整个 item 的样式。
+
+- 已撤销中间稿的字号、行高、图标尺寸和 item 间距缩小。最终 `M.kikuBar` 不覆盖 label／detail 字号或图标尺寸，行高和图标间距恢复本轮前的尺寸；仅保留左右列所需布局、label 单行省略和 detail 状态优先的单行省略。
+- `lib/bar_view.luau` 将插件添加的字段分隔改为 `·`，去掉 `▣`／``／`` 后的额外空格；detail 使用 `status·session name`。不修改源字段内部空白，不删除原始字段或改变候选身份、状态判断、排序、导航。
+- 右列仍靠右，宽度 88–112px；工作状态在前并完整显示，会话等辅助内容不够空间时省略尾部。`tests/bar_native.py` 的长 detail 断言按最新需求检查单行，而不再要求多行全文展示；其他导航安全断言保留。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `luau-compile --null lib/style.luau lib/bar_view.luau` | 通过 |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 59 checks 通过；未修改模型测试 |
+| 最终生产入口原生 smoke，实际 viewport 宽 750 | `sleep 300·▣Demo tab·master·demo`；detail 数据为 `working·Main session`，工作状态可见，辅助信息在右列省略 |
+| 与同一 picker 移除 Kiku sheet 后的原生尺寸对照 | 字号、行高、图标尺寸均相同；label 14px、detail 12px、行高 42px、图标 26×26px |
+| 原始字段及交互 | `Demo tab`、`Main session`、`sleep 300` 内部空格保留；`Demo tab` 查询仍有原生 mark，Enter 聚焦原 pane，Esc 正常关闭 |
+| 最终运行日志 | 未发现 ParseError、预算超限、handler failed 或 WARN／ERROR |
+
+证据：`/private/tmp/kiku-content-spacing-dog63_kh/content-spacing.png`、`content-report.json`，以及同目录 `ready-check/demo/` 的原始截图和日志。验收先等待真实 shell prompt，再输入 `sleep 300`，以实际 `running` 字段确认运行后打开 Bar；早期脚本的参数／就绪假设已修正，未为通过而修改产品状态判断。
+
+中间缩小 item 的 30px 行高截图、四组主题矩阵及 `/private/tmp/kiku-bar-native-623a5d26/` 完整回归对应已撤销稿，不作为最终样式的证据；本节最终验证为上述模型检查和真实生产入口 smoke。私有 GUI／daemon 已关闭，临时运行包已清理，保留截图和 JSON。未主动重载用户日常窗口、修改全局配置、提交、推送或切换主分支。
+
+## Kiku Bar label 两行省略与状态配色能力（2026-10-29）
+
+> 此节记录首次误读需求后的自然换行实现，已被后文“首个元信息字段前固定换行”修正替代；这里的截图不作为最终需求的验收证据。
+
+按用户截图调整 label：左列用满后自然换行，最多两行，超出在第二行末省略；短 label 仍是一行。只修改 `lib/style.luau` 的标题 clamp 和嵌套 detail 定位，不改数据构造、状态判断、搜索、排序、候选身份或导航。detail 改为相对条目绝对定位在预留右列，与标题首行对齐，不随标题换行下移。
+
+本机仍为 Tern 0.9.7（c2f7563）。本轮重新用 `tern plugin types` 导出的 SDK 确认：`PickItem` 的渲染字段只有 label／detail／group／icon／current，额外字段仅随答案回传；`PickOptions` 只有 items／placeholder／icon／action。没有逐项 color、class、style 或状态样式 hook。真实行节点仅有通用 class、role 与导航用 `aria-selected`，不能把导航选中当工作状态。因此当前原生 picker 方案不实现逐条 label 状态配色，也不注入 HTML、隐藏字符或改造搜索文本。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `luau-compile --null lib/style.luau` | 通过 |
+| Impeccable detector：`detect --json lib/style.luau` | 输出 `[]` |
+| 原生标题布局与视觉 | 已查看 1200px 的 light／dark，以及全新私有窗口 750px 的 dark 截图。长中英文、180 个连续 W 与空 detail 均最多两行，第二行末省略；短标题保持一行。label 文字盒高 21／42px，条目高 42／60px；label 14px、detail 12px、图标 26×26px 未缩小 |
+| 右列与隔离 | detail 位于 label 右侧并对齐首行，宽 88–112px、单行省略，不与标题或行尾对钩重叠。其他名称 picker 移除 Kiku sheet 前后几何完全相同，仍是单行 |
+| 生产入口 smoke | 真实 `sleep 300` 运行中打开 `plugin.kiku.kiku_bar`，长 tab 内容两行省略，右侧 `working` 可见；查询被省略的 `ProductionHiddenToken` 命中原候选，Enter 返回原 pane |
+| 原生过滤与取消 | 全新窄窗口的可见 `kiku` 查询产生 3 个原生 mark，Esc 正常关闭；此前直接原生 picker 的隐藏尾部查询也返回完整原始 label，未截短数据 |
+
+### 完整回归与控制通道限制
+
+本轮完整 `tests/bar_native.py.run()` 使用当前源码的固定私有副本。初始几何、session 不参与搜索、Esc 完整状态比较、跨 tab 导航、停放恢复及 shell PID 保持均已通过；在第 5 阶段首次打开单飞 picker 时，`plugins run plugin.kiku.kiku_bar` 超过既有 20 秒控制等待，整套未通过。证据目录：`/private/tmp/kiku-bar-native-oapn5an6/`。
+
+随后仅在私有副本恢复本轮修改前的完整 style（单行 clamp 和原 detail margin），不改主工作区或测试，再跑相同入口作为对照；旧样式也在停放恢复后的 `carly lua` 查询处发生 20 秒控制超时。对照证据：`/private/tmp/kiku-bar-native-o34k0qgo/`。这证明超时并非只出现在新样式，不能据此宣称已定位或修复宿主原因；未提高 timeout、删除断言或把两轮算作通过。
+
+生产 smoke 的后续复开也有一次 `type "sleep"` 控制回执超时；之后独立 `state` 能响应，且 query 已是 `sleep`，故保留为控制验证限制，不改产品状态逻辑。早期同一 GUI 反复 resize 的窄屏截图存在文本残影，不作为最终视觉证据；最终窄屏效果采用全新私有窗口验证。
+
+本轮证据根目录：`/private/tmp/kiku-label-two-line-q1sjbo9t/`。最终截图为 `production-bar-two-line.png`、`fresh-narrow-two-lines.png`、`label-{light,dark}-1200.png`；几何、生产 smoke、过滤、隔离及失败信息保存在同目录 JSON。私有 GUI／daemon 已关闭；临时 SDK、运行源码副本与配置已清理，保留截图、JSON 和日志。未主动重载用户日常窗口、修改全局配置、提交、推送或切换主分支。
+
+## Kiku Bar 首个元信息字段前固定换行（2026-10-29，用户纠正）
+
+上一轮把截图理解成“用满宽度后自然换行”，未实现用户指定的分界。用户明确指出应从标题后的第一个元信息字段开始换行；本轮按字段边界修正，前一节自然换行截图不再作为最终验收证据。
+
+- `lib/bar_view.luau` 先组合元信息，再返回 `完整标题 .. "\n" .. 元信息`；没有元信息时不插入空换行。不是查找标题原文中的第一个 `·`，因此标题自带分隔符或 `▣` 不会被误拆。
+- `lib/style.luau` 用 `white-space: pre` 保留固定换行并禁止每行软换行；两行各自单行省略，总行数仍限制为 2。为避免 `overflow: hidden` 把嵌套状态裁掉，label 的盒子包含右列，通过 `padding-right` 仅收窄自身文字内容；detail 保持右侧首行定位。未缩小字号或图标，不添加状态色。
+- `tests/bar_code.luau` 新增字段边界回归：标题含分隔符／字段图标时仍完整留在首行、只插入一个分界、缺少 tab 时其余元信息仍另起行、没有元信息时不制造空行。原生几何检查改为确认 detail 位于 label 的裁剪盒内，防止状态被裁掉；不再要求其位于 label 盒外。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 64 checks 通过 |
+| `python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau` | 62 checks 通过 |
+| Luau 编译、修改后 Python 语法 | 通过 |
+| Impeccable detector：style／bar_view | 输出 `[]` |
+| 原生布局探针 | 短标题也从 `▣` 前固定换行；长中文标题与 180 个连续 W 的首行独立省略，不挤掉第二行；长元信息在第二行独立省略，状态列保持可见。`pre` 与裁剪／右列 padding 的组合经真实 Tern 渲染查看，不以浏览器模拟代替 |
+| 真实生产入口（750px，dark） | shell 通过 OSC 设置真实 `pane.title = T TERN: 了解 Tern 的面板标题生成方式`，tab 为 `omp 配置调整`；生产 Kiku Bar 首行只有标题、第二行从 `▣omp 配置调整` 开始，右列 `working` 仍在首行 |
+| 搜索与确认／取消 | 生产入口查询 tab 时 mark 位于第二行，查询 `TERN` 时 mark 位于第一行；Enter 与 Esc 均保留原 pane 身份。原生探针查询视觉省略的元信息尾部仍命中，选中返回值保留原始换行及完整 label |
+
+完整 `tests/bar_native.py.run()` 使用修正后的固定源码副本，初始裁剪盒几何、session 不参与搜索、取消完整状态比较、跨 tab 导航均通过；随后在记录 shell PID 的 `type` 命令处超过既有 20 秒控制等待，整套未通过。证据目录：`/private/tmp/kiku-bar-native-euikltoh/`。生产定向 smoke 也有一次辅助 `carly close` 回执超时，发生在 Esc 已成功之后；随后的 `state` 可响应并确认 picker 已关闭，后续生产 Enter 路径完成。保留超时限制，不提高 timeout、不删除失败阶段，也不把之前旧样式对照的结果当成本轮通过。
+
+本轮证据：`/private/tmp/kiku-label-semantic-break-sggjuncz/production-fixed-break.png`、`production-fixed-break-report.json`、`production-{metadata,title}-mark-tree.json`、`native-line-break-probe-result.json`、`fixed-break-pre-padded.png`。`fixed-break-pre.png` 与 `fixed-break-pre-hidden.png` 是定位溢出及状态裁剪问题的中间探针，不是最终效果。当前源码与验证用副本字节一致；私有 GUI／daemon 已关闭，临时探针样式、配置和源码副本已清理，仅保留取证材料。未主动重载日常窗口、修改全局配置、提交、推送或切换主分支。
+
+## Kiku Bar 元信息字段间距与专属宽度（2026-10-29）
+
+按用户新要求，只拉开第二行标签页／分支／目录等类型字段的间距，并单独加宽 Kiku Bar，不修改通用 `cx:pick`。
+
+- `lib/bar_view.luau` 的元信息字段分隔符改为 `"  ·  "`；源字段内部空白、图标后的紧凑格式、标题与元信息固定分行、两行分别省略和右列状态优先均保留。未改字号、文字行高、图标尺寸或条目间距。
+- `lib/style.luau` 仅为 `#pick .tn-pk[aria-label^="Kiku Bar: "]` 设置 `width: min(800px, calc(100vw - 48px))`；所有规则仍包含 Kiku 保留名称条件，没有通用 `.tn-pk` 宽度覆盖。
+- 初次只用 class＋名称属性选择器时，原生宽度仍为 540px。核对本机 Tern 0.9.7 二进制内的真实 `picker.css` 后确认原生规则为 `#pick.anchored .tn-pk`，其 id 级优先级更高；最终使用包含 `#pick` 的同级、后加载规则覆盖，未用 `!important` 或改用户配置。最终生产入口已测得预期宽度。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 模型与导航 | `bar_validation.py` 64 checks、`bar_nav.py` 62 checks 通过 |
+| 最终 Luau 编译 | `lib/bar_view.luau`、`lib/style.luau` 通过 |
+| Impeccable detector | 两个改动 Luau 文件输出 `[]` |
+| 宽窗口真实生产入口 | viewport 宽 1200px 时 Kiku Bar 宽 800px；真实标题、tab、Git 分支和目录分列正确，字段间留白清晰 |
+| 窄窗口 | 全新 750px 窗口中宽度收至 702px，不超出视口；深色和全新浅色生产截图均已查看，标题／元信息仍各一行、状态列完整留在首行 |
+| 尺度与交互 | label 14px、detail 12px、图标 26×26px 保持不变；含空格的 `omp 配置调整` 可搜索并有原生 mark，返回数据保留字段内部空格及新分隔符；Enter 聚焦原 pane，Esc 保留焦点 |
+| 其他名称 picker 隔离 | 相同原生 picker 加载／移除 Kiku sheet 前后均为 540px；完整 picker tree 和根计算样式相同，picker 区域不同像素数为 0 |
+
+证据根目录：`/private/tmp/kiku-spacing-width-p1wzwldm/`。最终截图为 `wider-production-bar.png`、`narrow-dark.png`、`fresh-light-production-bar.png`；`production-search-report.json`、`isolation-report.json`、`narrow-report.json`、`fresh-light-report.json` 与 `host-width-rule.json` 保留文本、尺寸、隔离及优先级证据。`narrow-light.png` 是冻结深浅主题切换过程得到的中间帧，不作为最终浅色视觉证据；最终浅色取全新实例。全部生产验证使用与当前源码一致的固定副本，没有在用户日常窗口注入样式或主动重载。
+
+本轮未重跑完整原生套件，既有控制回执超时问题未在本任务中修改。私有 GUI／daemon 均已关闭，临时源码和配置已清理，仅保留取证材料；未提交、推送或切换主分支。

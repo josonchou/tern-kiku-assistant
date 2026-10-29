@@ -12,6 +12,7 @@ local config, configError = configModule.read()
 local executables = executableModule.new(config.executables)
 if tern.css then
     tern.css("active-block", styleModule.activeBlock)
+    tern.css("kiku-bar", styleModule.kikuBar)
     -- Agent 侧栏已下线；样式只在开关打开时注册，实现仍保留在 lib/style.luau。
     if features.agentsSidebar then
         tern.css("agent-sidebar", styleModule.agentSidebar)

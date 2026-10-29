@@ -135,16 +135,18 @@ local function itemFor(pane, opts, tabs, sessions, agents)
 end
 
 --- Native filtering searches only label; session and status belong in detail.
+-- Unicode tab U+25A3; Nerd Font branch U+E0A0 and folder U+F07B.
 local function labelFor(item, hostCount)
-    local parts = { item._title }
-    if nonempty(item._tabTitle) then parts[#parts + 1] = item._tabTitle end
-    if nonempty(item._branch) then parts[#parts + 1] = "⎇ " .. item._branch end
-    if nonempty(item._cwd) then parts[#parts + 1] = item._cwd end
+    local parts = {}
+    if nonempty(item._tabTitle) then parts[#parts + 1] = "▣" .. item._tabTitle end
+    if nonempty(item._branch) then parts[#parts + 1] = "" .. item._branch end
+    if nonempty(item._cwd) then parts[#parts + 1] = "" .. item._cwd end
     if item.parked then parts[#parts + 1] = "parked" end
     if hostCount > 1 or (hostCount > 0 and item.hostId == nil) then
         parts[#parts + 1] = item._host or "unknown host"
     end
-    return table.concat(parts, " · ")
+    if #parts == 0 then return item._title end
+    return item._title .. "\n" .. table.concat(parts, "  ·  ")
 end
 
 function M.build(opts)
@@ -177,7 +179,7 @@ function M.build(opts)
         item.detail = item._status
         if nonempty(item._session) then
             if item.detail ~= "" then
-                item.detail ..= " · " .. item._session
+                item.detail ..= "·" .. item._session
             else
                 item.detail = item._session
             end
@@ -201,7 +203,7 @@ function M.build(opts)
         local label = item._label
         if totals[label] > 1 then
             seen[label] = (seen[label] or 0) + 1
-            label = label .. " · #" .. tostring(seen[label])
+            label = label .. "·#" .. tostring(seen[label])
         end
         item.label = label
         item._title, item._tabTitle, item._host = nil, nil, nil
