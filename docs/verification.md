@@ -1299,3 +1299,36 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 证据根目录：`/private/tmp/kiku-spacing-width-p1wzwldm/`。最终截图为 `wider-production-bar.png`、`narrow-dark.png`、`fresh-light-production-bar.png`；`production-search-report.json`、`isolation-report.json`、`narrow-report.json`、`fresh-light-report.json` 与 `host-width-rule.json` 保留文本、尺寸、隔离及优先级证据。`narrow-light.png` 是冻结深浅主题切换过程得到的中间帧，不作为最终浅色视觉证据；最终浅色取全新实例。全部生产验证使用与当前源码一致的固定副本，没有在用户日常窗口注入样式或主动重载。
 
 本轮未重跑完整原生套件，既有控制回执超时问题未在本任务中修改。私有 GUI／daemon 均已关闭，临时源码和配置已清理，仅保留取证材料；未提交、推送或切换主分支。
+
+## Kiku Bar 的 session／tab 分组与纯状态列（2026-10-29）
+
+按用户追加要求，组标题使用 `session.name · tab显示名`，只认可手动 `tab.name`；未命名的已知 tab 使用稳定 `Tab #<id>`，不使用自动 `tab.title`。本机 Tern 0.9.7 导出的 `TabInfo` 明确将 `name` 定义为用户命名、`title` 定义为聚焦窗格标题。session 名称缺失时使用可辨认的 `Session #<id>`。候选 label 不再额外拼 tab，detail 只保留真实工作状态，未知状态留空，右列缩至 64px。
+
+分组用 host／session／tab 身份分桶，不以名称合并；停放项与未知归属独立。同组成员先按原 comparator 排序，再以组首成员排序各组，保证同组连续一次。组标题消歧避让真实标题；组内重复 label 的编号也避让原始及已分配 label。审查发现移除 tab 元信息后，`Same / Same / Same·#1` 会新产生候选重名；对应回归先失败，修复后通过，未修改 pane 身份或导航安全复核。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 模型与导航 | `bar_validation.py` 97 checks、`bar_nav.py` 62 checks 通过；覆盖跨关注级别的组连续性、同名组、主机／session 边界、停放／未知归属、稳定未命名 tab、手动名称和编号碰撞 |
+| 编译与语法 | `lib/bar_view.luau`、`lib/style.luau`、`tests/bar_code.luau` 编译通过；更新后的 `tests/bar_native.py` Python 语法通过 |
+| 真实生产分组 | 未命名 tab 的自动标题从 `production-instance` 变为 `sleep 300`，组标题保持 `Main session · Tab #6`；两个手动同名 `Work tab` 分别成组；停放项只显示 `Parked`，不借用 `Stale tab` |
+| 状态与尺寸 | GUI 实见 `working`／`idle`，detail 不带 session，宽 64px、字号 12px；viewport 宽 1200px 时 Kiku Bar 宽 800px，宽 750px 时收至 702px，标题与目录仍固定分行 |
+| 原生过滤与导航 | 单独搜索组名 `Work tab` 为 0 项；搜索 `beta project` 只保留对应组并有原生 mark，Enter 聚焦原 pane 11；`alpha project` 在两个身份组中匹配，各保留一组 |
+| 取消与副作用 | Esc 前后完整 tab／pane／焦点快照相等，仅排除持续增长的 `running.ms`；打开、搜索、确认及取消均未新增 pane |
+| 其他 picker 隔离 | `Native comparison` 在加载／移除 Kiku sheet 前后均宽 540px，label 完整计算样式相同，picker 截图像素差为 0 |
+| 只读审查 | 发现的 label 后缀碰撞已修复并复核闭环；其余分组身份、状态列及导航契约未发现新缺陷 |
+
+定向原生烟测准备期间，对正在执行 `sleep 300` 的焦点窗格调用通用 `ready` 出现 20 秒超时；随后 `state` 正常返回该窗格仍为 busy。未重试该命令或修改宿主；后续以待验证的显式状态条件推进并完成上述行为验证，不将这次准备步骤描述为通过。首轮完整原生套件在无 detail 的原生 Git 行上因测试直接读取不存在的 `children` 触发 `KeyError`（现场 `/private/tmp/kiku-bar-native-yj14ucjj/`）；已改用既有 tree 遍历约定的可选 children，不为未知状态添加占位内容。
+
+定向证据：`/private/tmp/kiku-tab-groups-uxe8ohgn/production-grouping-report.json`、`production-groups-wide.png`、`production-groups-narrow-filtered.png`、`production-{grouped,beta-filter,cross-group-filter}-tree.json`、`production-cancel-{before,after}.json`、`other-picker-isolation-report.json`。生产验证使用固定源码副本；未主动重载日常窗口或修改用户全局配置。
+
+修正无 detail 行的测试适配后，与当前生产源码字节一致的固定副本执行 `tests/bar_native.py` 正常结束（35.18s），证据为 `/private/tmp/kiku-bar-native-p1_kcfq7/`。组标题／状态列、session 组名不可搜索、目录过滤与取消、跨 tab 导航、停放恢复后 pane／shell PID 保持，以及重复触发仅保留一个 picker 均通过。空候选场景仍由现有套件明确记录为未验证（`06-empty-unverified.json`：隔离窗口仍有多个可选工作窗格），不计入通过范围。
+
+本轮私有 GUI／daemon 已关闭，私有控制目录已移除，临时源码包、SDK、配置与测试 Git 元数据已清理，截图／JSON／日志取证材料保留；未提交、推送或切换主分支。
+
+### 组标题改为 tab 在前（2026-10-29，用户调整）
+
+当前格式改为 `tab显示名 · session.name`；上一节 session 在前的截图与记录仅证明当时实现，不代表最新顺序。只交换显示字段，不改变身份分组、稳定 tab 编号、状态列、排序或导航；标题消歧回归同步改用 session 名中的 `·#1` 构造真实的生成后缀碰撞，保持覆盖有效。
+
+- 模型 97 checks、导航 62 checks 通过，修改的 Luau 模型与回归编译通过。
+- 私有真实 Tern 窗口分别确认 `Tab #6 · Main session` 与 `Work tab · Main session`；两次打开／Esc 取消均完成。本次未重跑完整原生套件。
+- 证据：`/private/tmp/kiku-tab-order-aeuwzbcf/tab-first-report.json`、`unnamed-tab-first-tree.json`、`manual-tab-first-tree.json`。私有 GUI／daemon／控制目录及配置已清理，未主动重载日常窗口；未提交、推送或切换主分支。

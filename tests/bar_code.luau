@@ -56,28 +56,26 @@ return function(view, eq)
     eq(byPane[3].priority, 1, "waiting Agent outranks everything")
     eq(byPane[14].priority, 2, "recorded error is its own bucket")
     eq(byPane[2].priority, 3, "other Agents follow")
-    eq(items[1].pane, 3, "waiting Agent sorts first")
-    eq(items[2].pane, 14, "error Agent follows waiting")
-    eq(items[3].pane, 2, "working Agent follows errors")
+    eq(items[1].pane, 3, "highest-priority group sorts first")
+    eq(items[2].pane, 14, "the next group begins with its most urgent member")
+    eq(items[3].pane, 2, "other Agents precede ordinary members inside their group")
 
-    eq(byPane[3].detail:find("waiting", 1, true), 1, "waiting status precedes session metadata")
-    eq(contains(byPane[3].detail, "error"), false, "waiting still takes precedence over recorded errors")
-    eq(contains(byPane[3].detail, "Other"), true, "session name belongs to detail")
-    eq(byPane[1].detail:find("working", 1, true), 1, "status comes first so session truncation cannot hide it")
-    eq(contains(byPane[1].detail, "Main"), true, "known status keeps its session name")
-    eq(byPane[4].detail, "Main", "session appears in detail when runtime status is absent")
+    eq(byPane[3].detail, "waiting", "waiting outranks recorded and delivery errors")
+    eq(byPane[1].detail, "working", "a busy terminal exposes only its work state")
+    eq(byPane[4].detail, "", "a native panel without runtime state has no detail")
     eq(byPane[5].sessionId, nil, "parked pane has no invented session")
     eq(byPane[5].tab, nil, "parked pane has no invented tab")
     eq(byPane[5].detail, "", "parked pane has neither invented session nor unknown status")
-    eq(byPane[6].detail, "Main", "unknown terminal state preserves its session name")
-    eq(contains(byPane[15].detail, "exited"), true, "exited status remains visible")
-    eq(contains(byPane[15].detail, "Main"), true, "exited status retains session name")
-    eq(contains(byPane[14].detail, "error"), true, "recorded error remains visible over unknown")
-    eq(contains(byPane[14].detail, "Main"), true, "error status retains session name")
-    eq(byPane[16].detail, "Main", "unknown Agent remains available without status text")
-    eq(contains(byPane[1].label, "Main"), false, "session name is excluded from searchable label")
+    eq(byPane[6].detail, "", "unknown terminal state does not fall back to session text")
+    eq(byPane[15].detail, "exited", "exit zero remains a known non-error state")
+    eq(byPane[14].detail, "error", "recorded error remains visible over unknown Agent state")
+    eq(byPane[16].detail, "", "unknown Agent state remains empty")
+    eq(contains(byPane[1].label, opts.tabs[1].name), false, "tab name is not repeated in the searchable label")
+    eq(contains(byPane[1].label, opts.sessions[1].name), false, "session name is group-only context")
     eq(contains(byPane[1].label, "feature/x"), true, "branch remains searchable")
-    eq(byPane[9].label ~= byPane[10].label, true, "identical display names remain distinguishable")
+    eq(contains(byPane[1].group, opts.tabs[1].name), true, "manual tab name appears in the group heading")
+    eq(contains(byPane[1].group, opts.sessions[1].name), true, "session context appears in the group heading")
+    eq(contains(byPane[3].group, opts.tabs[2].title), false, "automatic tab title is not used as a group name")
 
     eq(byPane[2].icon, "app-claude", "agent program selects the icon")
     eq(byPane[4].icon, "branch", "native git icon")
@@ -115,6 +113,7 @@ return function(view, eq)
     byPane = index(items)
     eq(byPane[9].hostId, nil, "ambiguous host is not guessed")
     eq(byPane[9].label ~= byPane[10].label, true, "ambiguous host does not collapse separate candidates")
+    eq(byPane[9].group ~= byPane[10].group, true, "ambiguous host never merges with a known-host group")
 
     -- Disconnected remote panes disappear; connected ones stay.
     opts.panes[#opts.panes + 1] = { pane = 11, kind = "terminal", tab = 11 }
@@ -163,9 +162,109 @@ return function(view, eq)
     })
     eq(ordered[1].pane, 32, "current host and session first, then tab order")
     eq(ordered[2].pane, 34, "same tab sorts by pane id")
-    eq(ordered[3].pane, 31, "current host precedes a remote session")
-    eq(ordered[4].pane, 33, "parked sorts after visible peers")
-    eq(ordered[5].pane, 30, "remaining pane last")
+    eq(ordered[3].pane, 31, "current host precedes an older host's session")
+    eq(ordered[4].pane, 33, "current-host parked group retains its peer-order preference")
+    eq(ordered[5].pane, 30, "remaining host group follows current-host groups")
+
+    local grouped = view.build({
+        panes = {
+            { pane = 101, kind = "agent", tab = 1 },
+            { pane = 102, kind = "agent", tab = 1, error = "failure" },
+            { pane = 103, kind = "terminal", tab = 1 },
+            { pane = 104, kind = "terminal", tab = 2, title = "Build" },
+            { pane = 105, kind = "terminal", tab = 3, title = "Build" },
+            { pane = 106, kind = "terminal", tab = 9, parked = true },
+            { pane = 107, kind = "terminal" },
+            { pane = 108, kind = "terminal", tab = 1, title = "Same" },
+            { pane = 109, kind = "terminal", tab = 1, title = "Same" },
+            { pane = 110, kind = "terminal", tab = 2, title = "Same" },
+            { pane = 111, kind = "terminal", tab = 4, title = "Build·#1" },
+            { pane = 112, kind = "terminal", tab = 3, title = "Build" },
+        },
+        agents = {
+            { pane = 101, state = "waiting_input" },
+            { pane = 102, state = "working" },
+        },
+        tabs = {
+            { id = 1, session = 10, name = "Build" },
+            { id = 2, session = 10, name = "Build" },
+            { id = 3, session = 11, name = "Build" },
+            { id = 4, session = 12, name = "Build" },
+            { id = 9, session = 10, name = "Old tab" },
+        },
+        sessions = {
+            { id = 10, name = "Main" }, { id = 11, name = "Main" },
+            { id = 12, name = "Main·#1" },
+        },
+        hosts = {
+            { id = "h1", kind = "local", panes = { 101, 102, 103, 104, 106, 107, 108, 109, 110, 111, 112 } },
+            { id = "h2", kind = "remote", state = "connected", panes = { 105 } },
+        },
+    })
+    local groupedByPane = index(grouped)
+    eq(groupedByPane[101].group, groupedByPane[102].group, "waiting and ordinary members share one tab group")
+    eq(groupedByPane[102].group, groupedByPane[103].group, "error and ordinary members share one tab group")
+    eq(groupedByPane[104].group ~= groupedByPane[105].group, true, "same-named tabs across host/session stay distinct")
+    eq(groupedByPane[104].group ~= groupedByPane[112].group, true, "same-host tabs in different sessions stay distinct")
+    eq(groupedByPane[105].group ~= groupedByPane[112].group, true, "same session/tab across hosts stays distinct")
+    eq(groupedByPane[106].tab, nil, "parked pane does not borrow prior tab")
+    eq(groupedByPane[106].group, "Parked", "parked pane uses its own heading")
+    eq(groupedByPane[107].group, "No tab", "unknown location has an explicit independent heading")
+    eq(groupedByPane[108].label ~= groupedByPane[109].label, true, "same-group duplicate labels are disambiguated")
+    eq(contains(groupedByPane[110].label, "·#"), false, "same label in another group is not needlessly disambiguated")
+    eq(string.match(groupedByPane[104].label, "^[^\n]+"), "Build", "source title matching tab name is preserved")
+    local identityHeadings = {
+        groupedByPane[101].group, groupedByPane[104].group, groupedByPane[105].group,
+        groupedByPane[112].group, groupedByPane[111].group,
+        groupedByPane[106].group, groupedByPane[107].group,
+    }
+    local closedGroups, previousGroup = {}, nil
+    for _, item in ipairs(grouped) do
+        if item.group ~= previousGroup then
+            if previousGroup then closedGroups[previousGroup] = true end
+            eq(closedGroups[item.group], nil, "a tab group never reappears after another heading")
+            previousGroup = item.group
+        end
+    end
+    local headingSet = {}
+    for _, heading in ipairs(identityHeadings) do
+        eq(headingSet[heading], nil, "distinct identities keep unique headings even when generated names collide")
+        headingSet[heading] = true
+    end
+
+    local namingOpts = {
+        panes = { { pane = 201, kind = "terminal", title = "Initial pane", tab = 21 } },
+        tabs = { { id = 21, session = 31, title = "Automatic tab title" } },
+        sessions = { { id = 31, name = "Workspace session" } },
+    }
+    local unnamed = view.build(namingOpts)[1]
+    eq(contains(unnamed.group, namingOpts.tabs[1].title), false, "unnamed tab does not use its automatic title")
+    eq(contains(unnamed.group, tostring(namingOpts.tabs[1].id)), true, "unnamed tab exposes a distinguishing stable id")
+    namingOpts.tabs[1].title = "Changed automatic title"
+    namingOpts.panes[1].title = "Changed pane title"
+    eq(view.build(namingOpts)[1].group, unnamed.group, "unnamed group caption survives automatic title changes")
+    namingOpts.tabs[2] = { id = 22, session = 31, title = "Changed automatic title" }
+    namingOpts.panes[2] = { pane = 202, kind = "terminal", tab = 22 }
+    local namedByPane = index(view.build(namingOpts))
+    eq(namedByPane[201].group ~= namedByPane[202].group, true, "two unnamed tabs stay distinguishable")
+    namingOpts.tabs[1].name = "User chosen tab"
+    local manual = index(view.build(namingOpts))[201]
+    eq(contains(manual.group, namingOpts.tabs[1].name), true, "manual name replaces only the stable tab fallback")
+    eq(contains(manual.group, namingOpts.sessions[1].name), true, "manual tab heading keeps its session context")
+
+    local labelCollisions = view.build({
+        panes = {
+            { pane = 301, kind = "terminal", title = "Same", tab = 41 },
+            { pane = 302, kind = "terminal", title = "Same", tab = 41 },
+            { pane = 303, kind = "terminal", title = "Same·#1", tab = 41 },
+        },
+        tabs = { { id = 41, session = 51, name = "Build" } },
+    })
+    local visibleLabels = {}
+    for _, item in ipairs(labelCollisions) do
+        eq(visibleLabels[item.label], nil, "generated duplicate label never masks an existing user title")
+        visibleLabels[item.label] = item.pane
+    end
 
     local iconFor = function(command)
         return view.build({

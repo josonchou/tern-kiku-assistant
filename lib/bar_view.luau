@@ -102,8 +102,20 @@ local function itemFor(pane, opts, tabs, sessions, agents)
     local sessionId = tab and tab.session or nil
     local session = sessionId ~= nil and sessions[sessionId] or nil
     local agent = agents[paneId]
-    local tabTitle = tab and (nonempty(tab.name) and tab.name or (nonempty(tab.title) and tab.title)) or nil
+    local tabTitle = tab and nonempty(tab.name) and tab.name or nil
     local panelTitle = nonempty(pane.title) and pane.title or nil
+    local groupTitle = tabTitle
+    if pane.parked == true then
+        groupTitle = "Parked"
+    elseif tabId == nil then
+        groupTitle = "No tab"
+    elseif not groupTitle then
+        groupTitle = (tab and "Tab #" or "Unknown tab #") .. tostring(tabId)
+    end
+    if sessionId ~= nil then
+        local sessionTitle = session and nonempty(session.name) and session.name or ("Session #" .. tostring(sessionId))
+        groupTitle = groupTitle .. " · " .. sessionTitle
+    end
     local title = panelTitle or (kindLabel(pane, agent) .. " #" .. tostring(paneId or "?"))
     local priority = 4
     if agent then
@@ -123,9 +135,8 @@ local function itemFor(pane, opts, tabs, sessions, agents)
         priority = priority,
         agent = agent ~= nil,
         _title = title,
-        _tabTitle = tabTitle,
+        _groupTitle = groupTitle,
         _host = host and tostring(host.name or host.id) or nil,
-        _session = session and nonempty(session.name) and session.name or nil,
         _branch = nonempty(pane.cwd) and opts.branches and opts.branches[pane.cwd] or nil,
         _cwd = basename(pane.cwd),
         _hostCurrent = host ~= nil and host.current == true,
@@ -134,11 +145,10 @@ local function itemFor(pane, opts, tabs, sessions, agents)
     }
 end
 
---- Native filtering searches only label; session and status belong in detail.
--- Unicode tab U+25A3; Nerd Font branch U+E0A0 and folder U+F07B.
+--- Native filtering searches only label; session/tab names belong in group and status in detail.
+-- Nerd Font branch U+E0A0 and folder U+F07B.
 local function labelFor(item, hostCount)
     local parts = {}
-    if nonempty(item._tabTitle) then parts[#parts + 1] = "▣" .. item._tabTitle end
     if nonempty(item._branch) then parts[#parts + 1] = "" .. item._branch end
     if nonempty(item._cwd) then parts[#parts + 1] = "" .. item._cwd end
     if item.parked then parts[#parts + 1] = "parked" end
@@ -147,6 +157,16 @@ local function labelFor(item, hostCount)
     end
     if #parts == 0 then return item._title end
     return item._title .. "\n" .. table.concat(parts, "  ·  ")
+end
+
+local function itemLess(a, b)
+    if a.priority ~= b.priority then return a.priority < b.priority end
+    if a._hostCurrent ~= b._hostCurrent then return a._hostCurrent end
+    if a._sessionCurrent ~= b._sessionCurrent then return a._sessionCurrent end
+    if a.parked ~= b.parked then return not a.parked end
+    if a._tabPosition ~= b._tabPosition then return a._tabPosition < b._tabPosition end
+    if type(a.pane) == "number" and type(b.pane) == "number" then return a.pane < b.pane end
+    return tostring(a.pane or "") < tostring(b.pane or "")
 end
 
 function M.build(opts)
@@ -177,39 +197,80 @@ function M.build(opts)
 
     for _, item in ipairs(out) do
         item.detail = item._status
-        if nonempty(item._session) then
-            if item.detail ~= "" then
-                item.detail ..= "·" .. item._session
-            else
-                item.detail = item._session
-            end
-        end
+        -- Session context is shown once in the group heading, not on every row.
         item._label = labelFor(item, hostCount)
     end
 
-    table.sort(out, function(a, b)
-        if a.priority ~= b.priority then return a.priority < b.priority end
-        if a._hostCurrent ~= b._hostCurrent then return a._hostCurrent end
-        if a._sessionCurrent ~= b._sessionCurrent then return a._sessionCurrent end
-        if a.parked ~= b.parked then return not a.parked end
-        if a._tabPosition ~= b._tabPosition then return a._tabPosition < b._tabPosition end
-        if type(a.pane) == "number" and type(b.pane) == "number" then return a.pane < b.pane end
-        return tostring(a.pane or "") < tostring(b.pane or "")
-    end)
-
-    local totals, seen = {}, {}
-    for _, item in ipairs(out) do totals[item._label] = (totals[item._label] or 0) + 1 end
+    -- Identity is independent of the visible caption. Parked panes no longer
+    -- have a tab/session, and must not share the unknown-location bucket.
+    local missing, parked = {}, {}
+    local byHost, groups, captions = {}, {}, {}
     for _, item in ipairs(out) do
-        local label = item._label
-        if totals[label] > 1 then
-            seen[label] = (seen[label] or 0) + 1
-            label = label .. "·#" .. tostring(seen[label])
+        local hostKey = item.hostId
+        if hostKey == nil then hostKey = missing end
+        local hostGroups = byHost[hostKey]
+        if not hostGroups then
+            hostGroups = {}
+            byHost[hostKey] = hostGroups
         end
-        item.label = label
-        item._title, item._tabTitle, item._host = nil, nil, nil
-        item._session, item._branch, item._cwd = nil, nil, nil
-        item._label, item._status = nil, nil
-        item._hostCurrent, item._sessionCurrent, item._tabPosition = nil, nil, nil
+        local sessionKey = item.sessionId
+        if item.parked then sessionKey = parked end
+        if sessionKey == nil then sessionKey = missing end
+        local sessionGroups = hostGroups[sessionKey]
+        if not sessionGroups then
+            sessionGroups = {}
+            hostGroups[sessionKey] = sessionGroups
+        end
+        local tabKey = item.tab
+        if tabKey == nil then tabKey = missing end
+        local group = sessionGroups[tabKey]
+        if not group then
+            group = { caption = item._groupTitle, members = {} }
+            sessionGroups[tabKey] = group
+            groups[#groups + 1] = group
+            captions[group.caption] = (captions[group.caption] or 0) + 1
+        end
+        group.members[#group.members + 1] = item
+    end
+    for _, group in ipairs(groups) do table.sort(group.members, itemLess) end
+    table.sort(groups, function(a, b) return itemLess(a.members[1], b.members[1]) end)
+
+    local used, suffixes, position = {}, {}, 0
+    for _, group in ipairs(groups) do
+        local caption = group.caption
+        if captions[caption] > 1 then
+            local suffix = suffixes[caption] or 0
+            repeat
+                suffix += 1
+                group.caption = caption .. "·#" .. tostring(suffix)
+            until not captions[group.caption] and not used[group.caption]
+            suffixes[caption] = suffix
+        end
+        used[group.caption] = true
+        local totals, seen = {}, {}
+        for _, item in ipairs(group.members) do
+            totals[item._label] = (totals[item._label] or 0) + 1
+        end
+        for _, item in ipairs(group.members) do
+            local label = item._label
+            if totals[label] > 1 then
+                local base, suffix = label, seen[label] or 0
+                repeat
+                    suffix += 1
+                    label = base .. "·#" .. tostring(suffix)
+                until not totals[label]
+                seen[base] = suffix
+                -- Counts also reserve original and already assigned labels.
+                totals[label] = 1
+            end
+            item.label, item.group = label, group.caption
+            item._title, item._groupTitle, item._host = nil, nil, nil
+            item._branch, item._cwd = nil, nil
+            item._label, item._status = nil, nil
+            item._hostCurrent, item._sessionCurrent, item._tabPosition = nil, nil, nil
+            position += 1
+            out[position] = item
+        end
     end
     return out
 end

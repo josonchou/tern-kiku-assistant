@@ -615,15 +615,15 @@ Tern 0.9.5 的默认层已把 `ctrl+cmd+k` 分配给 `switch_session`（Preferen
 - 该调整只改默认值，不改变命令 ID、范围、排序或恢复行为。
 
 
-## Kiku Bar 视觉与国际化（2026-10-29：固定分行、字段留白与独立宽度）
+## Kiku Bar 视觉与国际化（2026-10-29：tab 分组、固定分行与独立宽度）
 
 2026-10-28 曾按 `.scratch/kiku-bar/style-preview.html` 实现自定义面板，随后按用户要求恢复官方外观。2026-10-29 先按新增要求实现“detail 靠右且完整展示、label 超长省略”；同日用户调整为“只保证工作状态完整，其他信息空间不足可隐藏”，并明确“内容紧凑”指字段之间的空白，而不是整个 item 的样式。缩小字号、行高、图标和 item 间距的中间改动已撤销。随后用户明确标题与元信息固定分行，并要求适度拉开元信息字段、只加宽 Kiku Bar；当前保留原生位置、色彩、主题和外壳，仅对保留名称前缀内的 picker 调整宽度与文字列，不影响其他名称的 `cx:pick`。`cx:pick` 沿用此前确认的本机 SDK 入口。
 
 - **实现范围与隔离**：`lib/style.luau` 的 `M.kikuBar` 由 `window.luau` 通过 `tern.css("kiku-bar", …)` 注册。sheet 本身仍是全局 author sheet，但每条规则都包含 `.tn-pk[aria-label^="Kiku Bar: "]`；`lib/bar.luau` 使用 `Kiku Bar: Search panes and agents` 作为 placeholder。面板宽度为 `min(800px, calc(100vw - 48px))`。本机 Tern 0.9.7 的原生宽度来自 `#pick.anchored .tn-pk`，所以插件宽度规则使用 `#pick .tn-pk[aria-label^="Kiku Bar: "]` 匹配同级优先级、由后加载顺序覆盖，不加 `!important`。placeholder 已原生确认成为 picker 的 `aria-label`，因此不会笼统覆盖 `.tn-pk`。已测其他名称 picker 在加载／移除 Kiku sheet 前后的几何和计算样式不变，对照截图像素差为 0；不是临时覆盖通用 picker 再恢复来伪装隔离。
 - **能力边界与布局**：`PickOptions` 没有 class／style 字段，`PickItem` 的 label／detail 仍为纯文本，也没有逐项颜色、class 或状态样式 hook；保持原生 picker 时不承诺按工作状态着色。不注入 HTML、不重写 DOM、不新建 Block。原生 `.ck-label` 自身持有文本并嵌套 `.ck-sub`；当前用 `white-space: pre` 保留模型添加的固定换行、禁止每行再次软换行，`overflow: hidden` 与 `text-overflow: ellipsis` 分别省略每行，`line-clamp: 2` 限制总行数。label 盒子包含右列，以 `padding-right` 为自身文字预留右列宽度和 12px 间隙；detail 相对条目绝对定位在这块 padding 内，与标题首行对齐。因此既不会把状态裁掉，也不会让长标题覆盖右列。
-- **label**：第一行是完整 `pane.title`（视觉上单行省略），首个元信息字段从第二行开始，按 `▣tab`、`branch`、`cwd basename` 顺序连接；分隔点两侧各留两个空格（`"  ·  "`），拉开不同类型字段，按需补充 `parked` 与主机。分界由字段结构决定，不查找标题中的第一个 `·`，标题自带的分隔符和图标均保留。两行独立省略，长标题不挤占元信息行；没有元信息时不插入空换行。图标后不额外加空格，不压缩源文本内部的空白。空标题用类型／程序及 pane 编号回退。空值连同图标一起省略，目录尾斜线归一化，根目录保留 `/`。停放项不采用残留 tab，也不推测原 session。tab 标记是 Unicode U+25A3，分支／目录是 Nerd Font U+E0A0／U+F07B；使用宿主字体回退，不修改字体配置。
-- **detail 与范围**：按 `status·session name` 拼接，状态在前；只有一个字段时不加分隔符，均为空时不显示。右列右对齐，宽度随 viewport 在 88–112px 范围内变化；完整保留已知工作状态，超长会话等辅助信息按可用宽度省略尾部，不换行，固定与标题首行对齐。字号、图标尺寸、文字行高及图标间距不缩小，存在第二行元信息时条目自然增高。waiting／error／working／idle／exited 的判定及优先级不变，unknown 不显示；源字段原文不截短，搜索字段与候选身份不变。
+- **label 与 tab 分组**：原生 `PickItem.group` 显示 `tab显示名 · session.name`，同一身份组的候选必须连续；按主机／session／tab 身份区分，不以可见名称合并。tab 显示名只取用户设置的 `tab.name`，未命名时固定使用 `Tab #<id>`，不读取随聚焦窗格变化的 `tab.title`；session 名称缺失时使用 `Session #<id>`。同名组标题需消歧，并避让真实名称及已分配标题；停放项不能借用残留 tab，归属未知项与已知 tab 分开。label 不再额外拼接 `▣tab`，第一行保留完整 `pane.title`（视觉上单行省略），第二行按 `branch`、`cwd basename` 顺序连接，按需补充 `parked` 与主机；分隔点两侧各留两个空格（`"  ·  "`）。字段结构决定换行，不查找或剥离标题原文中的 tab 名称、`·`、`▣` 等内容。两行独立省略，长标题不挤占元信息行；没有元信息时不插入空换行。图标后不额外加空格，不压缩源字段内部空白。空标题用类型／程序及 pane 编号回退。空值连同图标一起省略，目录尾斜线归一化，根目录保留 `/`。分支／目录是 Nerd Font U+E0A0／U+F07B，使用宿主字体回退，不修改字体配置。
+- **detail 与范围**：只展示已知工作状态，不再附加 session 名称，也不以 session 名称填补未知状态。右列右对齐、固定 64px，单行且与标题首行对齐，为左侧 label 释放空间。字号、图标尺寸、文字行高及图标间距不缩小，存在第二行元信息时条目自然增高。waiting／error／working／idle／exited 的判定及优先级不变，unknown 不显示；源字段原文不截短，候选身份不变。
 - **current 与导航选中**：原生行尾对钩仍表示 `current`，`aria-selected` 仍表示导航选中；只统一预留尾部空间并让对钩、图标与文字垂直对齐。底纹、内条与颜色取自宿主主题，不另建焦点记录。
-- **搜索与排序**：仅 `label` 参与原生过滤，session 与状态在 detail 中不参与搜索。候选身份、关注优先级、主机／session／tab 排序、重复 label 消歧及确认后的安全复核不变。分支仍通过 `cx.git:repo(cwd)` 按本机 cwd 去重收集，300 ms 未返回则省略。
+- **搜索与排序**：已用原生 API 确认 group 标题不参与过滤，按 label 筛选后只保留有匹配项的组。tab 名称移到 group 后不再额外作为搜索字段；标题、分支、目录及按需展示的主机仍可搜索。session／tab 名称只在组标题、状态只在 detail 中，不隐藏拼入 label；源 pane 标题本身带有同名文字时仍可自然命中。每组内部保留原候选 comparator，组间按组内排序第一位（最高关注级别）的同一规则排列，避免原全局优先级排序把一个 tab 拆成重复组。只有同组重复 label 需要消歧，生成编号同时避让原始及已分配 label。候选 pane 身份及确认后的安全复核不变，不解析组标题作导航。分支仍通过 `cx.git:repo(cwd)` 按本机 cwd 去重收集，300 ms 未返回则省略。
 - **文案与名称契约**：命令标题保持 `Kiku: Jump to Pane`，窗口 placeholder 改为 `Kiku Bar: Search panes and agents` 以提供样式命名空间。今后调整提示文案时须保留 `Kiku Bar: ` 前缀。动作名与提示保持英文，真实项目／会话名不翻译，其他中文命令不在范围内。
 - **剩余边界**：CSS 仍依赖宿主的 `#pick`、`tn-pk`／`ck-*` 内部标识，版本变更需原生回归。命名空间限定不等于 SDK 新增了不透明实例 ID；同样使用 `Kiku Bar: ` 名称前缀的 picker 也会匹配，这是本插件保留的名称契约。未修改 Tern 本体或用户全局配置。

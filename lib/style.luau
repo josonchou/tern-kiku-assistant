@@ -58,7 +58,7 @@ M.kikuBar = [[
     transform: translateY(-50%);
 }
 .tn-pk[aria-label^="Kiku Bar: "] .ck-label {
-    --kiku-detail-width: clamp(88px, 9vw, 112px);
+    --kiku-detail-width: 64px;
     /* Preserve the title/metadata break and ellipsize each line independently. */
     display: block;
     /* Keep detail inside the clip box, but outside the label's text content. */
@@ -73,7 +73,7 @@ M.kikuBar = [[
     text-overflow: ellipsis;
 }
 .tn-pk[aria-label^="Kiku Bar: "] .ck-sub {
-    /* Status leads the text; truncate optional metadata instead of growing rows. */
+    /* Only the working state remains here; session context is in the group. */
     position: absolute;
     display: block;
     top: 10px;

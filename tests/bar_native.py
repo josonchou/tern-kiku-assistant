@@ -13,6 +13,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="kiku-bar-native-", dir="/tmp")).resolve()
 ROOT = ARTIFACTS / "instance"
 SESSION_NAME = "Kiku metadata session with a deliberately long descriptive name"
+BETA_TAB_NAME = "Review workspace group"
 ROOT.mkdir()
 
 
@@ -110,6 +111,7 @@ def run():
         ctl("key enter")
         lua("cx.layout:new_tab({cwd=" + json.dumps(str(ROOT / "beta")) + "}); return true")
         ctl("ready")
+        ctl("rename " + json.dumps(BETA_TAB_NAME))
         # Return to the first tab so the Bar navigates across tabs, not within one.
         setup_panes = lua_json("cx.session:panes()")
         origin = next(pane for pane in setup_panes
@@ -136,11 +138,21 @@ def run():
         detail_font_size = float(detail_dump["elements"][0]["fontSize"].removesuffix("px"))
         rows = [node for node in _walk(picker_tree.get("tree", []))
                 if "tn-pk-item" in node.get("class", "").split()]
+        headers = [node for node in _walk(picker_tree.get("tree", []))
+                   if node.get("class") == "ck-group"]
+        assert len(headers) == len({pane["tab"] for pane in panes}), (headers, panes)
+        assert len({header["text"] for header in headers}) == len(headers), headers
+        assert any(SESSION_NAME in header["text"] and BETA_TAB_NAME in header["text"]
+                   for header in headers), headers
         for row in rows:
             label = next(child for child in row["children"] if child.get("class") == "ck-label")
-            detail = next(child for child in label["children"] if child.get("class") == "ck-sub")
+            details = [child for child in label.get("children", []) if child.get("class") == "ck-sub"]
             assert SESSION_NAME not in label.get("text", ""), label
-            assert SESSION_NAME in detail.get("text", ""), detail
+            assert BETA_TAB_NAME not in label.get("text", ""), label
+            if not details:
+                continue
+            detail = details[0]
+            assert detail.get("text") in {"waiting", "error", "working", "idle", "exited"}, detail
             row_x, row_y, row_width, row_height = row["rect"]
             label_x, label_y, label_width, label_height = label["rect"]
             detail_x, detail_y, detail_width, detail_height = detail["rect"]
@@ -156,7 +168,7 @@ def run():
             assert detail_height < 2 * detail_font_size, ("辅助信息不应撑高 detail 行", detail)
         save("01-picker-shot", ctl("shot bar-picker"))
 
-        # Session metadata stays in detail data, may truncate visually, and is not searchable.
+        # Session names are group-only context and do not participate in native filtering.
         ctl("type " + json.dumps(SESSION_NAME))
         session_filtered = wait_for(lambda value: value.get("picker")
                                     and value["picker"].get("rows") == 0,
