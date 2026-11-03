@@ -196,6 +196,55 @@ local function navigate(cx, item)
     if not focusOk or result == false then fail(cx, "cannot focus the target pane", focusOk and focusError or result) end
 end
 
+local function basename(path)
+    if type(path) ~= "string" or path == "" then return "" end
+    local trimmed = path:gsub("/+$", "")
+    if trimmed == "" then return "/" end
+    return trimmed:match("([^/]+)$") or trimmed
+end
+
+local function normalize(path)
+    local absolute = path:sub(1, 1) == "/"
+    local segments = {}
+    for segment in path:gmatch("[^/]+") do
+        if segment == ".." then
+            if #segments > 0 and segments[#segments] ~= ".." then
+                segments[#segments] = nil
+            elseif not absolute then
+                segments[#segments + 1] = ".."
+            end
+        elseif segment ~= "." then
+            segments[#segments + 1] = segment
+        end
+    end
+    local joined = table.concat(segments, "/")
+    if absolute then return "/" .. joined end
+    return joined
+end
+
+--- Every worktree of one repository shares its main worktree's directory name.
+--- A linked worktree's `.git` file points into <main>/.git/worktrees/<name>;
+--- other layouts (a main worktree, a submodule, a separate Git directory) name
+--- the repository by their own root. Unreadable or bare layouts stay unnamed.
+local function projectName(root)
+    if type(root) ~= "string" or root == "" then return nil end
+    local gitPath = root .. "/.git"
+    local existsOk, exists = pcall(tern.fs.exists, gitPath)
+    if not existsOk or not exists then return nil end
+    local readOk, content = pcall(tern.fs.read, gitPath, 4096)
+    if not readOk then return basename(root) end
+    local gitdir = type(content) == "string" and content:match("^gitdir:%s*(.-)%s*$") or nil
+    if not gitdir or gitdir == "" then return basename(root) end
+    if gitdir:sub(1, 1) ~= "/" then gitdir = root .. "/" .. gitdir end
+    gitdir = normalize(gitdir)
+    local common = gitdir:match("^(.*)/worktrees/[^/]+$")
+    if not common then return basename(root) end
+    if basename(common) ~= ".git" then return nil end
+    local mainRoot = common:match("^(.*)/[^/]+$")
+    if not mainRoot or mainRoot == "" or mainRoot == "/" then return nil end
+    return basename(mainRoot)
+end
+
 --- Branches come from Git, not the pane snapshot: ask once per local cwd and
 --- open the picker when they settle. A short timer keeps a slow repository from
 --- holding the bar back; unknown branches simply drop their segment.
@@ -292,7 +341,7 @@ function M.open(cx)
         openPicker(cx, token, snapshot)
         return
     end
-    local branches, pending, settled = {}, #cwds, false
+    local branches, projects, pending, settled = {}, {}, #cwds, false
     local lastCx = cx
     local guard
     local function done(nextCx)
@@ -301,7 +350,7 @@ function M.open(cx)
         if guard then pcall(function() guard:cancel() end) end
         if opening ~= token then return end
         if nextCx then lastCx = nextCx end
-        snapshot.branches = branches
+        snapshot.branches, snapshot.projects = branches, projects
         openPicker(lastCx, token, snapshot)
     end
     guard = tern.timer(300, function(nextCx) done(nextCx) end)
@@ -309,8 +358,12 @@ function M.open(cx)
         cx.git:repo(cwd):next(function(repo, err, nextCx)
             if opening ~= token then return end
             if nextCx then lastCx = nextCx end
-            if repo and not err and type(repo.branch) == "string" and repo.branch ~= "" then
-                branches[cwd] = repo.branch
+            if repo and not err then
+                if type(repo.branch) == "string" and repo.branch ~= "" then
+                    branches[cwd] = repo.branch
+                end
+                local project = projectName(repo.root)
+                if project and project ~= "" then projects[cwd] = project end
             end
             pending -= 1
             if pending <= 0 then done(nextCx) end

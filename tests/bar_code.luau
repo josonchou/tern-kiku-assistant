@@ -73,6 +73,8 @@ return function(view, eq)
     eq(contains(byPane[1].label, opts.tabs[1].name), false, "tab name is not repeated in the searchable label")
     eq(contains(byPane[1].label, opts.sessions[1].name), false, "session name is group-only context")
     eq(contains(byPane[1].label, "feature/x"), true, "branch remains searchable")
+    eq(contains(byPane[1].label, "work"), true, "directory keeps the folder glyph")
+    eq(contains(byPane[1].label, "feature/x"), true, "branch keeps its own glyph")
     eq(contains(byPane[1].group, opts.tabs[1].name), true, "manual tab name appears in the group heading")
     eq(contains(byPane[1].group, opts.sessions[1].name), true, "session context appears in the group heading")
     eq(contains(byPane[3].group, opts.tabs[2].title), false, "automatic tab title is not used as a group name")
@@ -311,4 +313,49 @@ return function(view, eq)
     eq(view.build({ panes = {
         { pane = 79, kind = "terminal", busy = false, error = "failed" },
     } })[1].detail, "error", "recorded terminal error outranks idle hints")
+
+    -- The project name identifies the repository behind a linked worktree.
+    local projectOpts = {
+        panes = { { pane = 90, kind = "terminal", title = "feature", tab = 91,
+            cwd = "/worktrees/feature/src" } },
+        tabs = { { id = 91, name = "Feature" } },
+        hosts = { { id = "local", kind = "local", current = true, panes = { 90 } } },
+        branches = { ["/worktrees/feature/src"] = "feature/x" },
+        projects = { ["/worktrees/feature/src"] = "douyu-erp" },
+    }
+    local projectLabel = view.build(projectOpts)[1].label
+    local cwdAt = projectLabel:find("src", 1, true)
+    local projectAt = projectLabel:find("douyu-erp", 1, true)
+    eq(cwdAt ~= nil and projectAt ~= nil and cwdAt < projectAt, true,
+        "project name follows the worktree directory")
+    projectOpts.panes[1].cwd = "/worktrees/demo"
+    projectOpts.projects = { ["/worktrees/demo"] = "demo" }
+    projectOpts.branches = {}
+    local deduped, occurrences = view.build(projectOpts)[1].label, 0
+    for _ in deduped:gmatch("demo") do occurrences += 1 end
+    eq(occurrences, 1, "a project matching the directory is shown once")
+    projectOpts.panes[1].cwd = "/worktrees/feature"
+    projectOpts.projects = { ["/worktrees/feature"] = "douyu-erp" }
+    projectOpts.panes[1].parked = true
+    projectOpts.panes[1].tab = nil
+    local parkedLabel = view.build(projectOpts)[1].label
+    eq(parkedLabel:find("douyu-erp", 1, true) < parkedLabel:find("parked", 1, true), true,
+        "project name precedes the parked marker")
+
+    -- A remote pane with the same path never inherits a local project name.
+    local remoteOpts = {
+        panes = {
+            { pane = 91, kind = "terminal", title = "local", cwd = "/repo/main/src", tab = 1 },
+            { pane = 92, kind = "terminal", title = "remote", cwd = "/repo/main/src", tab = 1 },
+        },
+        tabs = { { id = 1, name = "Tab" } },
+        hosts = {
+            { id = "local", kind = "local", current = true, panes = { 91 } },
+            { id = "remote", kind = "remote", state = "connected", panes = { 92 } },
+        },
+        projects = { ["/repo/main/src"] = "douyu-erp" },
+    }
+    local remoteItems = index(view.build(remoteOpts))
+    eq(contains(remoteItems[91].label, "douyu-erp"), true, "local pane shows its project")
+    eq(contains(remoteItems[92].label, "douyu-erp"), false, "remote pane never inherits a local project")
 end

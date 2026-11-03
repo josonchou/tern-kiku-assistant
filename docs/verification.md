@@ -1332,3 +1332,19 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 - 模型 97 checks、导航 62 checks 通过，修改的 Luau 模型与回归编译通过。
 - 私有真实 Tern 窗口分别确认 `Tab #6 · Main session` 与 `Work tab · Main session`；两次打开／Esc 取消均完成。本次未重跑完整原生套件。
 - 证据：`/private/tmp/kiku-tab-order-aeuwzbcf/tab-first-report.json`、`unnamed-tab-first-tree.json`、`manual-tab-first-tree.json`。私有 GUI／daemon／控制目录及配置已清理，未主动重载日常窗口；未提交、推送或切换主分支。
+
+## Kiku Bar 项目名（2026-11-03）
+
+在 Tern `0.9.10 (2ad447b)` 上验证。Kiku Bar 第二行在当前目录后追加项目名；linked worktree 通过其 `.git` 文件解析主工作树目录名，主工作树不重复，非 Git 与解析失败时省略。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/bar_validation.py --luau /opt/homebrew/bin/luau` | 104 checks 通过；项目名位于目录之后、同名去重、位于 `parked` 之前、远程窗格不继承本机项目名、目录与分支图标不变 |
+| `python3 tests/bar_nav.py --luau /opt/homebrew/bin/luau` | 69 checks 通过；linked worktree、相对 `gitdir` 归一化、主工作树去重、非 Git 省略、子模块取自身 root |
+| `python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` | 51 场景、383 checks 通过 |
+| `python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau` | 133 checks 通过 |
+| 原生私有 GUI | linked worktree 子目录显示 `src  probe-branch · src · instance`；主工作树显示 `instance  master · instance`（仅一份）；主工作树子目录显示 `sub  master · sub · instance` |
+
+原生探针在真实 Git 仓库中创建 linked worktree，经私有 Tern GUI 打开 Kiku Bar 并读取原生 picker 树；`cx.git:repo` 对 linked worktree 返回其自身 root，项目名由 `<main>/.git/worktrees/<name>` 解析为主工作树目录名。证据：`/private/tmp/kiku-project-native-nru8axho/project-name-report.json`。
+
+未验证：远程窗格与 bare 仓库按范围省略项目名，仅由代码级测试覆盖；未新增 Git 子进程，解析复用既有 `cx.git:repo` 回调与同步 `tern.fs`，300 ms 打开上限未改变。一次性探针脚本已清理，私有 GUI／daemon 与控制目录已由夹具关闭。

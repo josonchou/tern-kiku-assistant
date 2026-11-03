@@ -22,6 +22,7 @@ return function(bar, view, tools, tern, eq, truth)
             },
             agents = {}, focused = 1, currentHost = "local", currentSession = 10,
             calls = {}, toasts = {}, picker = nil, restoreResult = "unmanaged",
+            files = opts.files or {}, repos = opts.repos or {},
         }
         local function call(name, ...)
             table.insert(state.calls, { name, ... })
@@ -58,6 +59,16 @@ return function(bar, view, tools, tern, eq, truth)
                 focused = function() return state.focused end,
             },
             agents = { list = function() return state.agents end },
+            git = {
+                repo = function(_, cwd)
+                    local repo = state.repos[cwd]
+                    local err
+                    if not repo then err = "not a repository" end
+                    return { next = function(_, callback)
+                        callback(repo, err, nil)
+                    end }
+                end,
+            },
             layout = {
                 focus = function(_, pane) call("focus", pane); state.focused = pane; return true end,
                 unpark = function(_, pane) call("unpark", pane); for _, row in ipairs(state.panes) do
@@ -92,6 +103,15 @@ return function(bar, view, tools, tern, eq, truth)
     end
     local function clearCalls() state.calls = {}; state.toasts = {} end
 
+    tern.fs = {
+        exists = function(path) return state.files[path] ~= nil end,
+        read = function(path)
+            local content = state.files[path]
+            if type(content) ~= "string" then error("not a regular file: " .. path) end
+            return content
+        end,
+    }
+    tern.timer = function(_, callback) return { cancel = function() end } end
     local commands = {}
     tern.command = function(command) commands[command.id] = command end
     bar.register({ barKeybinding = "ctrl+alt+k" }, nil)
@@ -341,5 +361,71 @@ return function(bar, view, tools, tern, eq, truth)
     clearCalls()
     bar.open(cx)
     eq(count("pick"), 1, "next exception releases single flight")
+    state.callback(nil, nil, cx)
+
+    -- Linked worktrees resolve the project from the main worktree directory.
+    cx = setup({
+        panes = {
+            { pane = 1, kind = "terminal", title = "feature", tab = 100,
+              cwd = "/repo/feature/src" },
+        },
+        files = { ["/repo/feature/.git"] = "gitdir: /repo/main/.git/worktrees/feature\n" },
+        repos = { ["/repo/feature/src"] = { root = "/repo/feature", branch = "feature/x" } },
+    })
+    bar.open(cx)
+    eq(#state.picker.items, 1, "one linked worktree pane offered")
+    local linked = state.picker.items[1].label
+    truth(linked:find("src", 1, true) and linked:find("main", 1, true),
+        "linked worktree shows its directory and shared project name")
+    eq(linked:find("src", 1, true) < linked:find("main", 1, true), true,
+        "project name follows the worktree directory")
+    state.callback(nil, nil, cx)
+
+    -- The main worktree already names the project, so it is not repeated.
+    cx = setup({
+        panes = { { pane = 1, kind = "terminal", title = "shell", tab = 100, cwd = "/repo/main" } },
+        files = { ["/repo/main/.git"] = true },
+        repos = { ["/repo/main"] = { root = "/repo/main", branch = "trunk" } },
+    })
+    bar.open(cx)
+    local mainLabel, mainCount = state.picker.items[1].label, 0
+    for _ in mainLabel:gmatch("main") do mainCount += 1 end
+    eq(mainCount, 1, "main worktree shows the project name once")
+    state.callback(nil, nil, cx)
+
+    -- A directory outside Git keeps its directory-only metadata.
+    cx = setup({
+        panes = { { pane = 1, kind = "terminal", title = "shell", tab = 100, cwd = "/tmp/plain" } },
+        hosts = { { id = "local", kind = "local", current = true, panes = { 1 } } },
+    })
+    bar.open(cx)
+    local plainLabel = state.picker.items[1].label
+    eq(plainLabel:find("\n", 1, true) ~= nil and plainLabel:find("·", 1, true) == nil, true,
+        "non-Git directory gains no project name")
+    state.callback(nil, nil, cx)
+
+    -- A gitdir outside a worktrees directory (a submodule) is its own project.
+    cx = setup({
+        panes = { { pane = 1, kind = "terminal", title = "shell", tab = 100, cwd = "/repo/lib/src" } },
+        files = { ["/repo/lib/.git"] = "gitdir: /repo/.git/modules/lib\n" },
+        repos = { ["/repo/lib/src"] = { root = "/repo/lib", branch = "trunk" } },
+    })
+    bar.open(cx)
+    truth(state.picker.items[1].label:find("src  ·  lib", 1, true),
+        "submodule resolves its own repository directory")
+    state.callback(nil, nil, cx)
+
+    -- A relative gitdir pointer is normalized before naming the main worktree.
+    cx = setup({
+        panes = { { pane = 1, kind = "terminal", title = "shell", tab = 100,
+            cwd = "/repo/main/wt/feature" } },
+        hosts = { { id = "local", kind = "local", current = true, panes = { 1 } } },
+        files = { ["/repo/main/wt/feature/.git"] = "gitdir: ../../.git/worktrees/feature\n" },
+        repos = { ["/repo/main/wt/feature"] = { root = "/repo/main/wt/feature", branch = "trunk" } },
+    })
+    bar.open(cx)
+    local relative = state.picker.items[1].label
+    truth(relative:find("main", 1, true) and not relative:find("..", 1, true),
+        "relative gitdir resolves to the main worktree directory")
     state.callback(nil, nil, cx)
 end

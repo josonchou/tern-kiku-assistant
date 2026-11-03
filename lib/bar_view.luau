@@ -139,6 +139,8 @@ local function itemFor(pane, opts, tabs, sessions, agents)
         _host = host and tostring(host.name or host.id) or nil,
         _branch = nonempty(pane.cwd) and opts.branches and opts.branches[pane.cwd] or nil,
         _cwd = basename(pane.cwd),
+        _project = nonempty(pane.cwd) and host ~= nil and host.kind == "local"
+            and opts.projects and opts.projects[pane.cwd] or nil,
         _hostCurrent = host ~= nil and host.current == true,
         _sessionCurrent = session ~= nil and session.current == true,
         _tabPosition = tab and tonumber(tab.position) or math.huge,
@@ -151,6 +153,10 @@ local function labelFor(item, hostCount)
     local parts = {}
     if nonempty(item._branch) then parts[#parts + 1] = "" .. item._branch end
     if nonempty(item._cwd) then parts[#parts + 1] = "" .. item._cwd end
+    -- The main worktree's directory already carries the project name.
+    if nonempty(item._project) and item._project ~= item._cwd then
+        parts[#parts + 1] = item._project
+    end
     if item.parked then parts[#parts + 1] = "parked" end
     if hostCount > 1 or (hostCount > 0 and item.hostId == nil) then
         parts[#parts + 1] = item._host or "unknown host"
@@ -265,7 +271,7 @@ function M.build(opts)
             end
             item.label, item.group = label, group.caption
             item._title, item._groupTitle, item._host = nil, nil, nil
-            item._branch, item._cwd = nil, nil
+            item._branch, item._cwd, item._project = nil, nil, nil
             item._label, item._status = nil, nil
             item._hostCurrent, item._sessionCurrent, item._tabPosition = nil, nil, nil
             position += 1
