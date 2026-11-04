@@ -122,7 +122,7 @@ end
 
 -- Closing is permissioned by the complete tab, never just its binding pane.
 -- All reads and raw closes are synchronous in the final window callback.
-function M.closeSnapshot(cx, candidate, hostId)
+function M.closeSnapshot(cx, candidate, hostId, gitIdentities, expectedRoot, expectedCommonDir)
     local session, tab
     for _, item in ipairs(cx.sessions:list()) do
         if item.id == candidate.sessionId then session = item end
@@ -138,6 +138,11 @@ function M.closeSnapshot(cx, candidate, hostId)
     local tiledCount = 0
     for _, pane in ipairs(M.visiblePanes(cx)) do
         if pane.tab == candidate.tab then
+            local identity = gitIdentities and gitIdentities[pane.pane]
+            requireSafe(identity and identity.root and identity.commonDir and identity.cwd == pane.cwd
+                and identity.path == pane.path
+                and M.sameWorktree(identity.root, identity.commonDir, expectedRoot, expectedCommonDir),
+                "目标标签页包含混合 worktree、非 Git 或归属未知的 pane；请手动关闭。")
             requireSafe(type(pane.floating) == "boolean", "目标 pane 浮动状态不明；请手动处理。")
             if not pane.floating then tiledCount += 1 end
             requireSafe(pane.sessionId == session.id and pane.sessionHost == hostId
@@ -158,7 +163,7 @@ function M.closeSnapshot(cx, candidate, hostId)
                 local read = cx.session:read(pane.pane, { lines = 1 })
                 requireSafe(type(read) == "table" and read.kind == "file"
                     and read.info and read.info.pane == pane.pane and read.info.tab == candidate.tab
-                    and read.dirty == false and read.load == "ready"
+                    and read.path == pane.path and read.dirty == false and read.load == "ready"
                     and type(read.path) == "string" and read.path ~= "",
                     "文件未加载完成、归属不明或有未保存内容；请先保存并检查。")
                 state = table.concat({
@@ -168,7 +173,7 @@ function M.closeSnapshot(cx, candidate, hostId)
                 local read = cx.session:read(pane.pane, { rows = 1 })
                 requireSafe(type(read) == "table" and read.kind == "notebook"
                     and read.info and read.info.pane == pane.pane and read.info.tab == candidate.tab
-                    and read.dirty == false and read.phase == "ready",
+                    and read.path == pane.path and read.dirty == false and read.phase == "ready",
                     "Notebook 未就绪、归属不明或有未保存内容；请先保存并检查。")
                 local kernel = cx.notebook:kernel_status(pane.pane)
                 requireSafe((kernel.status == "idle" or kernel.status == "not_started")
@@ -188,6 +193,7 @@ function M.closeSnapshot(cx, candidate, hostId)
             table.insert(panes, {
                 pane = pane.pane, cwd = pane.cwd, path = pane.path, kind = pane.kind,
                 floating = pane.floating, state = state,
+                root = identity.root, commonDir = identity.commonDir,
             })
             if pane.pane == candidate.pane then
                 requireSafe(candidate.cwd and pane.cwd == candidate.cwd, "绑定 pane 目录已变化；请重新选择。")
@@ -210,7 +216,8 @@ function M.sameCloseSnapshot(before, after)
     for index, pane in ipairs(before.panes) do
         local other = after.panes[index]
         if pane.pane ~= other.pane or pane.cwd ~= other.cwd or pane.path ~= other.path
-            or pane.kind ~= other.kind or pane.floating ~= other.floating or pane.state ~= other.state then
+            or pane.kind ~= other.kind or pane.floating ~= other.floating or pane.state ~= other.state
+            or pane.root ~= other.root or pane.commonDir ~= other.commonDir then
             return false
         end
     end

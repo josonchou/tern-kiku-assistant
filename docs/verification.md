@@ -1333,6 +1333,43 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 - 私有真实 Tern 窗口分别确认 `Tab #6 · Main session` 与 `Work tab · Main session`；两次打开／Esc 取消均完成。本次未重跑完整原生套件。
 - 证据：`/private/tmp/kiku-tab-order-aeuwzbcf/tab-first-report.json`、`unnamed-tab-first-tree.json`、`manual-tab-first-tree.json`。私有 GUI／daemon／控制目录及配置已清理，未主动重载日常窗口；未提交、推送或切换主分支。
 
+## Worktree 在当前 tab 打开（2026-11-03）
+
+在 Tern `0.9.10 (2ad447b)` 上验证。创建与打开已有 worktree 共用打开位置选择：默认新 tab；当前 tab 在操作开始时的来源 pane 右侧新增普通终端，不发送 `cd`、不重命名 tab、不结束原 pane 程序。已有绑定环境仍优先复用。创建流程在 `git worktree add` 前选择位置，取消不创建 Git 对象；创建成功后的打开失败保留 worktree。
+
+关闭工作环境增加整个目标 tab 的 Git root／common-dir 归属检查，file／notebook 同时检查实际文件路径。混合工作树、非 Git、未知归属或确认期间变化均拒绝关闭，既有 busy／dirty／error／alert／session 锁定检查保留。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/integration.py` | 84 项通过；包含创建模式、已绑定环境复用、跨 session、关闭保护、普通／危险移除及确认期间变化 |
+| `python3 tests/integration.py --worktree-native` | 12 项通过；真实私有 GUI 中验证当前 tab 右分屏、后台进程 PID 存活、来源 pane／tab 名保留、已有环境优先、默认新 tab、创建与打开取消、焦点变化后仍使用原来源、混合／非 Git tab 拒绝、确认期间身份变化拒绝、纯工作树 tab 确认关闭、来源实际移走／关闭后拒绝且不回退 |
+| `python3 tests/integration.py --dependencies-only` | 6 项通过；隔离 launch PATH 与 login-shell PATH，验证真实缺失依赖及恢复路径 |
+| Luau 编译 | `window.luau`、`lib/manager.luau`、`tests/helpers.luau` 通过；最后的焦点修正后再次编译 `window.luau` 通过 |
+| 原生路径探针 | file 与 notebook 打开 A 工作树内指向 B 的文件 symlink，`pane.path`、cwd、read path 均为 B 的实际路径；关闭 A 不提供确认，不误关 B |
+| 只读审查 | 契约与安全审查发现的问题已修正；最终移除 session switch 的增量安全审查无新问题，跨 session 显式 pane ID 校验保持有效 |
+
+真实截图已查看：来源终端留在左侧，新 worktree 普通终端位于右侧并聚焦，手动名称 `native-create-source` 保持不变。
+
+验证期间发现并修复：只读关闭检查曾无条件 `sessions:switch`，同一 session 下也会使拒绝关闭后的焦点跳到首个 tab。移除两次不必要切换，并保留“拒绝后仍聚焦原 pane”的回归。完整回归还覆盖跨 session 关闭，未因移除切换弱化身份检查。
+
+测试适配未修改产品行为或降低安全断言：
+
+- 等待异步 Git 归属检查完成、关闭确认实际出现后，再注入 busy 竞争条件；否则测试注入发生在初检阶段，不能证明二次确认检查。
+- 来源移动场景先建立真实分屏，并断言 tab ID 已变化；单 pane tab 的 `move_to_new_tab` 不构成实际移动。
+- `TabInfo.id` 从 SDK 查询，不假定控制通道 `state.tabs` 含 id；Lua 插入 Unicode 字符串保留 UTF-8，双返回值显式只取首值。
+- 删除依赖 toast 裁剪文案的断言，改查 worktree／分支保留且未创建替代环境。缺失依赖夹具同时隔离 login-shell PATH，避免把宿主已安装程序误当缺失。
+
+中间原生轮次出现过 `plugins run`／`carly close` 的既有 20 秒控制回执超时，不计通过，也未提高 timeout 或宣称修复宿主。最终稳定回归通过真实后台进程 PID 验证来源程序存活；前台 `sleep` 场景曾验证分屏后仍运行，但该中间轮次随后控制超时，不能作为完整套件通过。
+
+证据根目录均位于 `/private/var/folders/wh/t3q86s6918nfqd3r15m8_f6w0000gq/T/`：
+
+- `tern-kiku-test-j0szqjkn/`：84 项完整回归。
+- `tern-kiku-test-ml04uzmy/worktree-native-report.json`：12 项原生回归；截图在 `target/shots/tern/live/worktree-current-tab.png`、`worktree-created-current-tab.png`。
+- `tern-kiku-test-erwlznvm/`：6 项依赖回归。
+- `tern-kiku-test-6v1t4grj/native-path-report.json`：file／notebook symlink 路径探针。
+
+各轮私有 GUI／daemon／serve 已由夹具关闭，原生控制目录已移除；一次性路径探针脚本与临时导出 SDK 已清理，测试证据保留。未主动重载日常窗口、修改用户全局配置、提交、推送或切换主分支。
+
 ## Kiku Bar 项目名（2026-11-03）
 
 在 Tern `0.9.10 (2ad447b)` 上验证。Kiku Bar 第二行在当前目录后追加项目名；linked worktree 通过其 `.git` 文件解析主工作树目录名，主工作树不重复，非 Git 与解析失败时省略。

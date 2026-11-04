@@ -2,6 +2,7 @@
 
 import json
 import shlex
+import subprocess
 from pathlib import Path
 
 
@@ -88,7 +89,7 @@ def _tab_id_for_cwd(h, cwd):
 def _wait_pane(h, pane_id, field, value, description, picker=False):
     expression = (
         f"(function() local pane = cx.session:pane({pane_id}); "
-        f"return pane ~= nil and pane.{field} == {json.dumps(value)} end)()"
+        f"return pane ~= nil and pane.{field} == {json.dumps(value, ensure_ascii=False)} end)()"
     )
 
     def ready(state):
@@ -106,6 +107,251 @@ def _ready(h, target, title=None, cwd=None):
         f"management target {expected}" + (f" / {title}" if title else ""),
     )
 
+
+def run_current_tab_scenario(h):
+    repo = h.repo
+    target = repo.parent / "native current-tab worktree"
+    h.git("worktree", "add", "-b", "native-current-tab", str(target), "HEAD")
+    h.open_repo(repo)
+    source = h.state()
+    source_pane = source["focused"]["id"]
+    source_tab_id = h.lua_json(f"cx.session:pane({source_pane}).tab")
+    source_tab_title = "native-source-tab"
+    h.lua(f"cx.layout:name_tab({source_tab_id}, {json.dumps(source_tab_title)}); return true")
+    source_pid_file = h.root / "source-background-pid"
+    source_script = f"printf '%s\\n' \"$$\" > {shlex.quote(str(source_pid_file))}; exec /bin/sleep 120"
+    source_command = "/bin/sh -c " + shlex.quote(source_script) + " &\r"
+    h.lua(f"cx:run({source_pane}, {json.dumps(source_command, ensure_ascii=False)}); return true")
+    h.wait_for(lambda _: source_pid_file.is_file(), "source background process starts")
+    source_pid = int(source_pid_file.read_text().strip())
+
+    def source_alive():
+        result = subprocess.run(
+            ["/bin/ps", "-p", str(source_pid), "-o", "comm="],
+            capture_output=True, text=True, timeout=5,
+        )
+        return result.returncode == 0 and Path(result.stdout.strip()).name == "sleep"
+
+    h.wait_for(lambda _: source_alive(), "source process is observable before split")
+    _wait_pane(h, source_pane, "at_prompt", True, "source shell accepts control while child runs")
+    panes_before = _pane_ids(h)
+    _select_worktree(h, target)
+    placement = h.picker()
+    assert placement["rows"] >= 2, placement
+    h.ctl("picker down 1")
+    h.ctl("picker enter")
+    opened = h.wait_for(
+        lambda state: not state["picker"]
+        and Path((state.get("focused") or {}).get("cwd", "")).resolve() == target.resolve(),
+        "current-tab worktree split",
+    )
+    assert len(opened["tabs"]) == len(source["tabs"]), opened["tabs"]
+    active = next(tab for tab in opened["tabs"] if tab["active"])
+    assert h.lua_json(f"cx.session:pane({opened['focused']['id']}).tab") == source_tab_id
+    assert active["title"] == source_tab_title, active
+    panes_after = _pane_ids(h)
+    assert len(panes_after - panes_before) == 1, (panes_before, panes_after)
+    new_pane = next(iter(panes_after - panes_before))
+    assert source_pane in panes_after and opened["focused"]["id"] == new_pane, opened["focused"]
+    assert source_alive(), "Opening the worktree ended the source process"
+    h.lua(f"cx:run({source_pane}, 'kill {source_pid}\\r'); return true")
+    h.wait_for(lambda _: not source_alive(), "finish the verified source process")
+    layout = h.lua_json(
+        f"(function() local root = cx.session:layout({source_tab_id}).root; "
+        "return {split=root.split, leftPane=root[1].pane, rightPane=root[2].pane} end)()"
+    )
+    assert layout == {"split": "right", "leftPane": source_pane, "rightPane": new_pane}, layout
+    h.record("native current-tab right split preserves source command, pane and tab name")
+    h.ctl("shot worktree-current-tab")
+
+    h.open_repo(repo)
+    before = h.state()
+    before_tabs = len(before["tabs"])
+    _select_worktree(h, target)
+    reused = h.wait_for(
+        lambda state: not state["picker"]
+        and Path((state.get("focused") or {}).get("cwd", "")).resolve() == target.resolve(),
+        "existing worktree tab remains preferred",
+    )
+    assert len(reused["tabs"]) == before_tabs, reused["tabs"]
+    h.record("native existing worktree binding is preferred to opening elsewhere")
+
+    h.open_repo(repo)
+    before_default = h.state()
+    source_tab_id = h.lua_json(f"cx.session:pane({before_default['focused']['id']}).tab")
+    h.begin()
+    default_location = h.name("native-default-new-tab")
+    default_target = h.host_path(default_location["selected"])
+    h.ctl("picker enter")
+    h.picker(selected="新标签页（默认）")
+    h.ctl("picker enter")
+    default_opened = h.wait_for(
+        lambda state: not state["picker"]
+        and Path((state.get("focused") or {}).get("cwd", "")).resolve() == default_target.resolve(),
+        "default placement opens a new tab",
+    )
+    assert len(default_opened["tabs"]) == len(before_default["tabs"]) + 1, default_opened["tabs"]
+    active_default = next(tab for tab in default_opened["tabs"] if tab["active"])
+    assert h.lua_json(f"cx.session:pane({default_opened['focused']['id']}).tab") != source_tab_id
+    assert active_default["title"] == "native-default-new-tab", active_default
+    h.record("native default placement opens a new tab")
+
+    registrations = h.git("worktree", "list", "--porcelain")
+    refs = h.git("for-each-ref", "--format=%(refname) %(objectname)")
+    h.begin()
+    cancel_location = h.name("native-cancel-placement")
+    cancel_path = h.host_path(cancel_location["selected"])
+    h.ctl("picker enter")
+    h.picker(selected="新标签页（默认）")
+    h.ctl("picker esc")
+    h.wait_for(lambda state: not state["picker"], "cancel worktree placement")
+    assert h.git("worktree", "list", "--porcelain") == registrations
+    assert h.git("for-each-ref", "--format=%(refname) %(objectname)") == refs
+    assert not cancel_path.exists(), cancel_path
+    h.record("native placement cancellation has no Git side effects")
+
+    h.open_repo(repo)
+    source = h.state()
+    source_pane = source["focused"]["id"]
+    source_tab_id = h.lua_json(f"cx.session:pane({source_pane}).tab")
+    source_tab_title = "native-create-source"
+    h.lua(f"cx.layout:name_tab({source_tab_id}, {json.dumps(source_tab_title)}); return true")
+    h.begin()
+    location = h.name("native-create-current")
+    create_target = h.host_path(location["selected"])
+    other_tab = int(h.lua("return cx.layout:new_tab({cwd=" + json.dumps(str(repo), ensure_ascii=False) + "})"))
+    after_focus_change = h.state()
+    assert other_tab != source_tab_id
+    tabs_before_create = len(after_focus_change["tabs"])
+    panes_before = _pane_ids(h)
+    h.ctl("picker enter")
+    h.picker(selected="新标签页（默认）")
+    h.ctl("picker down 1")
+    h.ctl("picker enter")
+    created_state = h.wait_for(
+        lambda state: not state["picker"]
+        and Path((state.get("focused") or {}).get("cwd", "")).resolve() == create_target.resolve(),
+        "created worktree opens in captured source tab after focus changes",
+    )
+    assert len(created_state["tabs"]) == tabs_before_create, created_state["tabs"]
+    active = next(tab for tab in created_state["tabs"] if tab["active"])
+    assert h.lua_json(f"cx.session:pane({created_state['focused']['id']}).tab") == source_tab_id
+    assert active["title"] == source_tab_title, active
+    panes_after = _pane_ids(h)
+    assert len(panes_after - panes_before) == 1, (panes_before, panes_after)
+    new_pane = next(iter(panes_after - panes_before))
+    assert source_pane in panes_after and created_state["focused"]["id"] == new_pane
+    layout = h.lua_json(
+        f"(function() local root = cx.session:layout({source_tab_id}).root; "
+        "return {split=root.split, leftPane=root[1].pane, rightPane=root[2].pane} end)()"
+    )
+    assert layout == {"split": "right", "leftPane": source_pane, "rightPane": new_pane}, layout
+    h.record("native creation right-splits after focus change, preserving source pane and tab name")
+    h.ctl("shot worktree-created-current-tab")
+
+    mixed_panes = _pane_ids(h)
+    _select_worktree(h, create_target, action="关闭工作环境")
+    _wait_management_rejection(h)
+    assert _pane_ids(h) == mixed_panes
+    h.record("native mixed-worktree tab is rejected without closing panes")
+
+    pure_tab = int(h.lua(
+        "return (cx.layout:tab({name='native-pure-close', launch={cwd="
+        + json.dumps(str(target), ensure_ascii=False) + "}}))"
+    ))
+    pure_pane = h.lua_json(f"cx.session:layout({pure_tab}).root.pane")
+    _wait_pane(h, pure_pane, "at_prompt", True, "pure target pane is idle")
+    _select_worktree(h, target, action="关闭工作环境", candidate="native-pure-close")
+    h.picker(selected="取消")
+    h.type_text("确认关闭")
+    h.picker(selected="确认关闭")
+    h.lua(
+        f"cx:run({pure_pane}, "
+        + json.dumps("cd " + shlex.quote(str(repo)) + "\r", ensure_ascii=False)
+        + "); return true"
+    )
+    _wait_pane(h, pure_pane, "cwd", str(repo), "Git identity changes during confirmation", picker=True)
+    h.picker(selected="确认关闭")
+    h.ctl("picker enter")
+    _wait_management_rejection(h)
+    assert h.state()["focused"]["id"] == pure_pane, "Rejected close changed the focused pane"
+    assert h.lua_json(f"cx.session:pane({pure_pane}) ~= nil") is True
+    assert pure_tab in _tab_ids(h)
+    h.lua(
+        f"cx:run({pure_pane}, "
+        + json.dumps("cd " + shlex.quote(str(target)) + "\r", ensure_ascii=False)
+        + "); return true"
+    )
+    _wait_pane(h, pure_pane, "cwd", str(target), "pure target pane returns to its worktree")
+    _wait_pane(h, pure_pane, "at_prompt", True, "pure target pane returns to its prompt")
+    h.record("native confirmation rejects a pane whose worktree identity changed")
+    before_close_registrations = h.git("worktree", "list", "--porcelain")
+    _select_worktree(h, target, action="关闭工作环境", candidate="native-pure-close")
+    h.picker(selected="取消")
+    h.type_text("确认关闭")
+    h.picker(selected="确认关闭")
+    h.ctl("picker enter")
+    h.wait_for(
+        lambda state: not state["picker"] and pure_tab not in _tab_ids(h),
+        "confirmed pure worktree tab closes",
+    )
+    assert h.lua_json(f"cx.session:pane({pure_pane}) == nil") is True
+    assert h.git("worktree", "list", "--porcelain") == before_close_registrations
+    h.record("native confirmed close removes only the pure worktree tab")
+    non_git = h.root / "native-non-git"
+    non_git.mkdir()
+    non_git_tab = int(h.lua(
+        "return (cx.layout:tab({name='native-non-git-close', launch={cwd="
+        + json.dumps(str(target), ensure_ascii=False) + "}}))"
+    ))
+    target_pane = h.state()["focused"]["id"]
+    h.lua(f"return cx.layout:split({target_pane}, 'right', {{cwd={json.dumps(str(non_git))}}})")
+    h.lua(f"cx.layout:focus({target_pane}); return true")
+    panes_before = _pane_ids(h)
+    _select_worktree(h, target, action="关闭工作环境", candidate="native-non-git-close")
+    _wait_management_rejection(h)
+    assert _pane_ids(h) == panes_before and non_git_tab in _tab_ids(h)
+    h.record("native tab containing a non-Git pane refuses automatic close")
+
+    unopened = repo.parent / "native-unopened-worktree"
+    h.git("worktree", "add", "-b", "native-unopened", str(unopened), "HEAD")
+    h.open_repo(repo)
+    panes_before = _pane_ids(h)
+    tabs_before = _tab_ids(h)
+    registrations_before = h.git("worktree", "list", "--porcelain")
+    _select_worktree(h, unopened)
+    h.picker(selected="新标签页")
+    h.ctl("picker esc")
+    h.wait_for(lambda state: not state["picker"], "cancel existing worktree placement")
+    assert _pane_ids(h) == panes_before and _tab_ids(h) == tabs_before
+    assert h.git("worktree", "list", "--porcelain") == registrations_before
+    h.record("native existing worktree placement cancellation preserves panes and Git")
+
+    for mutation in ("move", "close"):
+        h.open_repo(repo)
+        source_pane = h.state()["focused"]["id"]
+        if mutation == "move":
+            h.lua(
+                f"cx.layout:split({source_pane}, 'right', {{cwd="
+                + json.dumps(str(repo), ensure_ascii=False)
+                + f"}}); cx.layout:focus({source_pane}); return true"
+            )
+        original_tab = h.lua_json(f"cx.session:pane({source_pane}).tab")
+        _select_worktree(h, unopened)
+        h.picker(selected="新标签页")
+        if mutation == "move":
+            h.lua(f"return cx.layout:move_to_new_tab({source_pane})")
+            assert h.lua_json(f"cx.session:pane({source_pane}).tab") != original_tab
+        else:
+            h.lua(f"cx.layout:close({source_pane}); return true")
+        panes_after_mutation = _pane_ids(h)
+        tabs_after_mutation = _tab_ids(h)
+        h.ctl("picker down 1")
+        h.ctl("picker enter")
+        _wait_management_rejection(h)
+        assert _pane_ids(h) == panes_after_mutation and _tab_ids(h) == tabs_after_mutation
+        assert h.git("worktree", "list", "--porcelain") == registrations_before
+        h.record(f"native {mutation}d source rejects placement without fallback")
 
 def run(h):
     repo = h.repo
@@ -131,6 +377,7 @@ def run(h):
 
     # Git, not the plugin, registered this checkout. No matching tab exists yet.
     _select_worktree(h, target)
+    h.choose_new_tab_placement()
     opened = _ready(h, target, branch)
     assert len(opened["tabs"]) == before_tabs + 1, opened["tabs"]
     assert h.git("rev-parse", "--show-toplevel", cwd=target) == str(target)
@@ -208,6 +455,7 @@ def run(h):
     h.replace_text(str(parent_alias / created_name))
     h.ctl("key enter")
     canonical_target = canonical_parent / created_name
+    h.choose_new_tab_placement()
     h.created(canonical_target, created_name)
     assert h.git("rev-parse", "--show-toplevel", cwd=canonical_target) == str(canonical_target)
     assert any(
@@ -309,6 +557,7 @@ def run(h):
     close_refs = h.git("show-ref", "--heads")
     h.open_repo(repo)
     _select_worktree(h, close_target)
+    h.choose_new_tab_placement()
     _ready(h, close_target, close_branch)
     h.ctl("ready")
     tabs_before_dirty = h.lua_json("cx.session:tabs()")
@@ -448,8 +697,9 @@ def run(h):
     assert h.git("worktree", "list", "--porcelain") == close_registered
     h.lua(f"cx.layout:close({raced_pane}); return true")
     assert h.lua_json(f"cx.session:pane({raced_pane}) == nil") is True
-    h.lua(f"cx.sessions:switch({source_session}); return true")
+    h.lua(f"cx.layout:focus({terminal['pane']}); return true")
     _select_worktree(h, close_target, action="关闭工作环境", candidate=close_branch)
+    h.picker(selected="取消")
     h.lua(
         f"cx:run({terminal['pane']}, "
         + json.dumps("sleep 30\r")
@@ -559,6 +809,7 @@ def run_degraded_identity_scenarios(h):
 
         # A valid nested linked worktree remains usable and gets its own tab.
         _select_worktree(h, target)
+        h.choose_new_tab_placement()
         _ready(h, target, nested_branch)
         target_tab = _tab_id_for_cwd(h, target)
         assert target_tab != parent_tab
@@ -684,6 +935,7 @@ def run_creation_identity_scenarios(h):
         h.picker("prompt")
         h.replace_text(str(target))
         h.ctl("key enter")
+        h.choose_new_tab_placement()
         h.wait_for(
             lambda _state: marker.is_file() and pointer_backup.is_file(),
             "post-checkout hook removed and saved the nested worktree pointer",
@@ -733,6 +985,7 @@ def run_creation_identity_scenarios(h):
         h.picker("prompt")
         h.replace_text(str(parent_alias / symlink_branch))
         h.ctl("key enter")
+        h.choose_new_tab_placement()
         h.created(symlink_target, symlink_branch)
         assert h.git("rev-parse", "--show-toplevel", cwd=symlink_target) == str(symlink_target)
         assert any(

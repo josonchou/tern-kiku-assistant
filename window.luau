@@ -23,6 +23,7 @@ executables:refresh(nil)
 
 local active
 local chooseMode, chooseLocation, promptPath, promptName, chooseBranch, chooseBase, create, start, manage
+local openWorktree
 
 local function finish(flow)
     if active == flow then active = nil end
@@ -770,25 +771,177 @@ local function focusWorktree(cx, flow, worktree, candidate)
     end)
 end
 
-local function openInSourceSession(cx, flow, worktree)
-    local ok, err = pcall(function()
-        local sourceSession
-        for _, session in ipairs(cx.sessions:list()) do
-            if session.id == flow.sessionId and session.host == flow.hostId then sourceSession = session; break end
+local function sourceIsValid(cx, flow, requireSplit)
+    local session
+    for _, item in ipairs(cx.sessions:list()) do
+        if item.id == flow.sessionId and item.host == flow.hostId then session = item; break end
+    end
+    if not session then return false, "来源本机会话已关闭" end
+    cx.sessions:switch(flow.sessionId)
+    local pane = cx.session:pane(flow.sourcePane)
+    local tab
+    for _, item in ipairs(cx.session:tabs()) do
+        if item.id == flow.sourceTab then tab = item; break end
+    end
+    if not pane or not tab or pane.tab ~= flow.sourceTab or tab.session ~= flow.sessionId
+        or not pane.cwd or pane.cwd == "" then
+        return false, "来源 pane 或标签页已关闭或归属变化；未打开工作树。"
+    end
+    if requireSplit and (pane.floating ~= false or pane.parked ~= false) then
+        return false, "来源 pane 不支持右侧分屏；未打开工作树。"
+    end
+    local host = cx.hosts:current()
+    if host.id ~= flow.hostId or host.kind ~= "local" then
+        return false, "来源本机环境已变化；未打开工作树。"
+    end
+    local sourceHost
+    for _, item in ipairs(cx.hosts:list()) do
+        for _, paneId in ipairs(item.panes) do
+            if paneId == flow.sourcePane then
+                if sourceHost and sourceHost ~= item.id then
+                    return false, "来源 pane 的主机归属不明；未打开工作树。"
+                end
+                sourceHost = item.id
+            end
         end
-        assert(sourceSession, "来源本机会话已关闭")
-        cx.sessions:switch(flow.sessionId)
-        assert(cx.hosts:current().id == flow.hostId and cx.hosts:current().kind == "local",
-            "来源会话不是原本机环境")
-        local tab, launchError = cx.layout:tab({
-            name = worktreeTitle(worktree, flow),
-            launch = { cwd = worktree.path },
-        })
-        assert(tab and not launchError, launchError or "Tern 未返回新标签页")
+    end
+    if sourceHost ~= flow.hostId then
+        return false, "来源 pane 的主机归属已变化；未打开工作树。"
+    end
+    return true
+end
+
+local function openInSourceSession(cx, flow, worktree)
+    local currentTab = flow.placement == "current"
+    local ok, valid, reason = pcall(sourceIsValid, cx, flow, currentTab)
+    if not ok or not valid then
+        failOpen(cx, flow, worktree.path, ok and reason or tostring(valid))
+        return
+    end
+    local opened, err = pcall(function()
+        if currentTab then
+            local pane = cx.layout:split(flow.sourcePane, "right", { cwd = worktree.path })
+            assert(pane, "Tern 未返回新 pane")
+            cx.layout:focus(pane)
+        else
+            local tab, launchError = cx.layout:tab({
+                name = worktreeTitle(worktree, flow), launch = { cwd = worktree.path },
+            })
+            assert(tab and not launchError, launchError or "Tern 未返回新标签页")
+        end
     end)
-    finish(flow)
-    if ok then cx:toast("success", "Worktree 已打开", worktree.path)
-    else cx:toast("error", "Worktree 已登记，打开标签页失败", worktree.path .. "\n" .. tostring(err)) end
+    if opened then
+        finish(flow)
+        cx:toast("success", "Worktree 已打开", worktree.path)
+    else
+        failOpen(cx, flow, worktree.path, tostring(err))
+    end
+end
+
+local function choosePlacement(cx, flow, callback)
+    pick(cx, flow, {
+        placeholder = "选择工作树打开位置",
+        items = {
+            { label = "新标签页（默认）", id = "new" },
+            { label = "当前标签页（右侧新增 pane）", id = "current" },
+        },
+    }, function(nextCx, item)
+        flow.placement = item.id
+        callback(nextCx)
+    end)
+end
+
+local function closeSnapshot(cx, flow, candidate, callback)
+    local session
+    for _, item in ipairs(cx.sessions:list()) do
+        if item.id == candidate.sessionId and item.host == flow.hostId then session = item; break end
+    end
+    if not session then callback(cx, nil, "目标 session 已关闭或归属变化。"); return end
+    local ok, panes = pcall(manager.visiblePanes, cx)
+    if not ok then callback(cx, nil, tostring(panes)); return end
+    local tabPanes = {}
+    for _, pane in ipairs(panes) do
+        if pane.tab == candidate.tab then table.insert(tabPanes, pane) end
+    end
+    if #tabPanes == 0 then callback(cx, nil, "目标标签页没有可确认的 pane。"); return end
+    local identities = {}
+    local function inspect(index, nextCx)
+        if index > #tabPanes then
+            local okSnapshot, snapshot = pcall(manager.closeSnapshot,
+                nextCx, candidate, flow.hostId, identities, flow.targetRoot, flow.targetCommonDir)
+            local snapshotError
+            if not okSnapshot then snapshotError = tostring(snapshot) end
+            callback(nextCx, okSnapshot and snapshot or nil, snapshotError)
+            return
+        end
+        local pane = tabPanes[index]
+        if not pane.cwd or pane.cwd == "" then
+            callback(nextCx, nil, "目标标签页含 cwd 未知的 pane；请手动关闭。")
+            return
+        end
+        runGitAt(nextCx, flow, pane.cwd, { "rev-parse", "--show-toplevel" },
+            function(rootCx, rootResult)
+                if rootResult.status ~= 0 then
+                    callback(rootCx, nil, "目标标签页含非 Git 或身份未知的 pane；请手动关闭。")
+                    return
+                end
+                runGitAt(rootCx, flow, pane.cwd,
+                    { "rev-parse", "--path-format=absolute", "--git-common-dir" },
+                    function(commonCx, commonResult)
+                        if commonResult.status ~= 0 then
+                            callback(commonCx, nil, "目标 pane 的 Git 身份无法确认；请手动关闭。")
+                            return
+                        end
+                        local identity = {
+                            root = git.chomp(rootResult.stdout),
+                            commonDir = git.chomp(commonResult.stdout),
+                            cwd = pane.cwd,
+                            path = pane.path,
+                        }
+                        local function acceptIdentity(acceptCx, actual)
+                            if not manager.sameWorktree(identity.root, identity.commonDir,
+                                actual.root, actual.commonDir) then
+                                callback(acceptCx, nil,
+                                    "目标 pane 的实际文件路径与 cwd 属于不同 Git 工作树；请手动关闭。")
+                                return
+                            end
+                            identities[pane.pane] = identity
+                            inspect(index + 1, acceptCx)
+                        end
+                        if pane.kind == "file" or pane.kind == "notebook" then
+                            if not pane.path or pane.path == "" then
+                                callback(commonCx, nil, "原生 pane 的实际路径无法确认；请手动关闭。")
+                                return
+                            end
+                            local directory = pane.path:match("^(.*)/[^/]+$") or pane.path
+                            runGitAt(commonCx, flow, directory, { "rev-parse", "--show-toplevel" },
+                                function(pathRootCx, pathRoot)
+                                    if pathRoot.status ~= 0 then
+                                        callback(pathRootCx, nil,
+                                            "原生 pane 的实际路径不属于可确认的 Git 工作树；请手动关闭。")
+                                        return
+                                    end
+                                    runGitAt(pathRootCx, flow, directory,
+                                        { "rev-parse", "--path-format=absolute", "--git-common-dir" },
+                                        function(pathCommonCx, pathCommon)
+                                            if pathCommon.status ~= 0 then
+                                                callback(pathCommonCx, nil,
+                                                    "原生 pane 的实际 Git 身份无法确认；请手动关闭。")
+                                                return
+                                            end
+                                            acceptIdentity(pathCommonCx, {
+                                                root = git.chomp(pathRoot.stdout),
+                                                commonDir = git.chomp(pathCommon.stdout),
+                                            })
+                                        end)
+                                end)
+                        else
+                            acceptIdentity(commonCx, identity)
+                        end
+                    end)
+            end)
+    end
+    inspect(1, cx)
 end
 
 local function chooseBinding(cx, flow, worktree, candidates)
@@ -797,130 +950,99 @@ local function chooseBinding(cx, flow, worktree, candidates)
             focusWorktree(choiceCx, flow, worktree, candidate)
             return
         end
-        local ok, snapshot = pcall(manager.closeSnapshot, choiceCx, candidate, flow.hostId)
-        if not ok then fail(choiceCx, flow, tostring(snapshot)); return end
-        local function showConfirmation(confirmCx)
-            local items = {
-                { label = "取消", id = "cancel" },
-                {
-                    label = "确认关闭 · session " .. tostring(snapshot.session)
-                        .. " · tab " .. tostring(snapshot.tab),
-                    id = "confirm",
-                },
-            }
-            for _, pane in ipairs(snapshot.panes) do
-                local layout = pane.floating and "floating" or "tiled"
-                table.insert(items, {
-                    label = "查看 pane " .. tostring(pane.pane) .. " · " .. tostring(pane.kind)
-                        .. " · " .. layout,
-                    detail = pane.path or pane.cwd or "位置未知",
-                    id = "pane",
-                    pane = pane,
-                })
-            end
-            pick(confirmCx, flow, {
-                placeholder = "检查目标环境 · " .. worktree.path,
-                items = items,
-            }, function(itemCx, item)
-                if item.id == "cancel" then
-                    finish(flow)
-                    return
+        closeSnapshot(choiceCx, flow, candidate, function(snapshotCx, snapshot, snapshotError)
+            if not snapshot then fail(snapshotCx, flow, snapshotError); return end
+            local function showConfirmation(confirmCx)
+                local items = {
+                    { label = "取消", id = "cancel" },
+                    {
+                        label = "确认关闭 · session " .. tostring(snapshot.session)
+                            .. " · tab " .. tostring(snapshot.tab),
+                        id = "confirm",
+                    },
+                }
+                for _, pane in ipairs(snapshot.panes) do
+                    local layout = pane.floating and "floating" or "tiled"
+                    table.insert(items, {
+                        label = "查看 pane " .. tostring(pane.pane) .. " · " .. tostring(pane.kind)
+                            .. " · " .. layout,
+                        detail = pane.path or pane.cwd or "位置未知",
+                        id = "pane",
+                        pane = pane,
+                    })
                 end
-                if item.id == "pane" then
-                    local pane = item.pane
-                    local location = pane.path or pane.cwd or "位置未知"
-                    local information = table.concat({
-                        "位置: " .. tostring(location),
-                        "session: " .. tostring(snapshot.session),
-                        "tab: " .. tostring(snapshot.tab),
-                        "pane: " .. tostring(pane.pane),
-                        "类型: " .. tostring(pane.kind),
-                        "布局: " .. (pane.floating and "floating" or "tiled"),
-                    }, " · ")
-                    prompt(itemCx, flow, {
-                        placeholder = "仅查看；回车返回确认，Esc取消关闭",
-                        value = information,
-                        action = "返回确认（仅查看）",
-                    }, function(previewCx, _value)
-                        showConfirmation(previewCx)
-                    end)
-                    return
-                end
-                if item.id ~= "confirm" then
-                    finish(flow)
-                    return
-                end
-                local currentOk, current = pcall(manager.closeSnapshot, itemCx, candidate, flow.hostId)
-                if not currentOk or not manager.sameCloseSnapshot(snapshot, current) then
-                    fail(itemCx, flow, currentOk
-                        and "确认期间工作环境或 pane 状态已变化；未关闭任何 pane，请重新检查。"
-                        or tostring(current))
-                    return
-                end
-                readWorktrees(itemCx, flow, function(listCx)
-                    local registered
-                    for _, itemWorktree in ipairs(flow.worktrees) do
-                        if itemWorktree.path == worktree.path then registered = itemWorktree; break end
-                    end
-                    if not registered or registered.head ~= worktree.head or registered.branch ~= worktree.branch
-                        or registered.detached ~= worktree.detached or registered.bare ~= worktree.bare
-                        or registered.locked ~= worktree.locked or registered.prunable ~= worktree.prunable then
-                        fail(listCx, flow, "确认期间目标 worktree 登记、身份或保护状态已变化；未关闭环境。")
+                pick(confirmCx, flow, {
+                    placeholder = "检查目标环境 · " .. worktree.path,
+                    items = items,
+                }, function(itemCx, item)
+                    if item.id == "cancel" then finish(flow); return end
+                    if item.id == "pane" then
+                        local pane = item.pane
+                        local information = table.concat({
+                            "位置: " .. tostring(pane.path or pane.cwd or "位置未知"),
+                            "session: " .. tostring(snapshot.session),
+                            "tab: " .. tostring(snapshot.tab),
+                            "pane: " .. tostring(pane.pane),
+                            "类型: " .. tostring(pane.kind),
+                            "布局: " .. (pane.floating and "floating" or "tiled"),
+                        }, " · ")
+                        prompt(itemCx, flow, {
+                            placeholder = "仅查看；回车返回确认，Esc取消关闭",
+                            value = information,
+                            action = "返回确认（仅查看）",
+                        }, function(previewCx) showConfirmation(previewCx) end)
                         return
                     end
-                    readGitAt(listCx, flow, candidate.cwd, { "rev-parse", "--show-toplevel" },
-                        function(rootCx, root)
-                            readGitAt(rootCx, flow, candidate.cwd,
-                                { "rev-parse", "--path-format=absolute", "--git-common-dir" },
-                                function(commonCx, common)
-                                    if not manager.sameWorktree(
-                                        git.chomp(root), git.chomp(common), flow.targetRoot, flow.targetCommonDir
-                                    ) or git.chomp(root) ~= worktree.path then
-                                        fail(commonCx, flow, "确认期间目标 Git 身份已变化；未关闭环境。")
-                                        return
-                                    end
-                                    local finalOk, final = pcall(manager.closeSnapshot,
-                                        commonCx, candidate, flow.hostId)
-                                    if not finalOk or not manager.sameCloseSnapshot(snapshot, final) then
-                                        fail(commonCx, flow, finalOk
-                                            and "执行前 pane 集合或安全状态已变化；未关闭任何 pane，请重新检查。"
-                                            or tostring(final))
-                                        return
-                                    end
-                                    local closeOk, closeErr = pcall(manager.closeEnvironment, commonCx, final)
-                                    finish(flow)
-                                    if closeOk then
-                                        commonCx:toast("success", "工作环境已关闭", worktree.path)
-                                    else
-                                        commonCx:toast("error", "工作环境部分关闭", tostring(closeErr))
-                                    end
-                                end)
+                    if item.id ~= "confirm" then finish(flow); return end
+                    readWorktrees(itemCx, flow, function(listCx)
+                        local registered
+                        for _, itemWorktree in ipairs(flow.worktrees) do
+                            if itemWorktree.path == worktree.path then registered = itemWorktree; break end
+                        end
+                        if not registered or registered.head ~= worktree.head or registered.branch ~= worktree.branch
+                            or registered.detached ~= worktree.detached or registered.bare ~= worktree.bare
+                            or registered.locked ~= worktree.locked or registered.prunable ~= worktree.prunable then
+                            fail(listCx, flow, "确认期间目标 worktree 登记、身份或保护状态已变化；未关闭环境。")
+                            return
+                        end
+                        closeSnapshot(listCx, flow, candidate, function(finalCx, final, finalError)
+                            if not final or not manager.sameCloseSnapshot(snapshot, final) then
+                                fail(finalCx, flow, finalError or
+                                    "执行前 pane 集合、路径或 Git 身份已变化；未关闭任何 pane。")
+                                return
+                            end
+                            local closeOk, closeErr = pcall(manager.closeEnvironment, finalCx, final)
+                            finish(flow)
+                            if closeOk then
+                                finalCx:toast("success", "工作环境已关闭", worktree.path)
+                            else
+                                finalCx:toast("error", "工作环境部分关闭", tostring(closeErr))
+                            end
                         end)
+                    end)
                 end)
-            end)
-        end
-        showConfirmation(choiceCx)
+            end
+            showConfirmation(snapshotCx)
+        end)
     end
-    if #candidates == 1 then
-        choose(candidates[1], cx)
+    if #candidates == 1 then choose(candidates[1], cx)
     elseif #candidates > 1 then
         local items = {}
         for _, candidate in ipairs(candidates) do
-            table.insert(items, {
-                label = tostring(candidate.sessionName or candidate.sessionId) .. " / "
-                    .. (candidate.tabName or "标签页") .. " · tab " .. tostring(candidate.tab),
-                detail = candidate.cwd,
-                candidate = candidate,
-            })
+            table.insert(items, { label = tostring(candidate.sessionName or candidate.sessionId) .. " / "
+                .. (candidate.tabName or "标签页") .. " · tab " .. tostring(candidate.tab),
+                detail = candidate.cwd, candidate = candidate })
         end
-        pick(cx, flow, {
-            placeholder = "选择要操作的目标标签页 · " .. worktree.path,
-            items = items,
-        }, function(pickCx, item) choose(item.candidate, pickCx) end)
-    elseif flow.action == "close" then
-        fail(cx, flow, "没有可安全识别的绑定标签页；未创建标签页，也未关闭环境。")
-    else
+        pick(cx, flow, { placeholder = "选择要操作的目标标签页 · " .. worktree.path, items = items },
+            function(pickCx, item) choose(item.candidate, pickCx) end)
+    elseif flow.action == "close" then fail(cx, flow, "没有可安全识别的绑定标签页；未关闭环境。")
+    elseif flow.placement then
         openInSourceSession(cx, flow, worktree)
+    else
+        choosePlacement(cx, flow, function(placeCx)
+            -- Recheck bindings after the picker; another environment may now exist.
+            openWorktree(placeCx, flow, worktree)
+        end)
     end
 end
 
@@ -960,7 +1082,7 @@ local function discoverBindings(cx, flow, worktree, targetRoot, targetCommonDir)
     end)
 end
 
-local function openWorktree(cx, flow, worktree)
+openWorktree = function(cx, flow, worktree)
     if worktree.bare then fail(cx, flow, "Bare repository 没有可打开的工作目录：" .. worktree.path); return end
     readGitAt(cx, flow, worktree.path, { "rev-parse", "--show-toplevel" }, function(rootCx, root)
         local targetRoot = git.chomp(root)
@@ -1006,8 +1128,7 @@ local function openTab(cx, flow)
                 readGitAt(commonCx, flow, flow.path, { "rev-parse", "--show-prefix" },
                     function(prefixCx, prefix)
                         if git.chomp(prefix) ~= "" then
-                            failOpen(prefixCx, flow, flow.path,
-                                "Git 身份不符；请核查目标 .git 与登记。")
+                            failOpen(prefixCx, flow, flow.path, "Git 身份不符；请核查目标 .git 与登记。")
                             return
                         end
                         readWorktrees(prefixCx, flow, function(listCx)
@@ -1020,8 +1141,8 @@ local function openTab(cx, flow)
                             failOpen(listCx, flow, flow.path, "Git 未登记刚创建的工作树。")
                         end)
                     end)
-                end)
             end)
+    end)
 end
 
 create = function(cx, flow, path)
@@ -1046,14 +1167,27 @@ create = function(cx, flow, path)
                 else openTab(doneCx, flow) end
             end)
         end
-        if flow.mode == "new" or flow.mode == "remote" then
-            runGit(nextCx, flow, { "show-ref", "--verify", "--quiet", "refs/heads/" .. flow.name }, function(checkCx, result)
-                if result.status == 0 then
-                    recover(checkCx, flow, "本地分支已存在：" .. flow.name .. "。可修改名称，或选择已有分支方式。")
-                elseif result.status == 1 then add(checkCx)
-                else fail(checkCx, flow, gitError(result)) end
+        local function selectPlacement(addCx)
+            choosePlacement(addCx, flow, function(placeCx)
+                if flow.placement == "current" then
+                    local ok, valid, reason = pcall(sourceIsValid, placeCx, flow, true)
+                    if not ok or not valid then
+                        fail(placeCx, flow, ok and reason or tostring(valid))
+                        return
+                    end
+                end
+                add(placeCx)
             end)
-        else add(nextCx) end
+        end
+        if flow.mode == "new" or flow.mode == "remote" then
+            runGit(nextCx, flow, { "show-ref", "--verify", "--quiet", "refs/heads/" .. flow.name },
+                function(checkCx, result)
+                    if result.status == 0 then
+                        recover(checkCx, flow, "本地分支已存在：" .. flow.name .. "。可修改名称，或选择已有分支方式。")
+                    elseif result.status == 1 then selectPlacement(checkCx)
+                    else fail(checkCx, flow, gitError(result)) end
+                end)
+        else selectPlacement(nextCx) end
     end)
 end
 
@@ -1207,9 +1341,11 @@ start = function(cx, programs)
     if not pane or not pane.cwd or pane.cwd == "" then
         cx:toast("error", "无法确定当前项目目录", "请聚焦已报告工作目录的终端。 "); return
     end
+    local tab = pane.tab
+    if not tab then cx:toast("error", "无法确定来源标签页", "当前 pane 不属于可定位的普通标签页。"); return end
     local flow = {
         kind = "create", cwd = pane.cwd, sessionId = cx.sessions:current().id,
-        hostId = host.id, programs = programs,
+        sourcePane = focused, sourceTab = tab, hostId = host.id, programs = programs,
     }
     active = flow
     guarded(cx, flow, function()
@@ -1247,9 +1383,11 @@ manage = function(cx, programs)
     if not pane or not pane.cwd or pane.cwd == "" then
         cx:toast("error", "无法确定当前项目目录", "请聚焦已报告工作目录的终端。 "); return
     end
+    local tab = pane.tab
+    if not tab then cx:toast("error", "无法确定来源标签页", "当前 pane 不属于可定位的普通标签页。"); return end
     local flow = {
         kind = "manage", cwd = pane.cwd, sessionId = cx.sessions:current().id,
-        hostId = host.id, programs = programs,
+        sourcePane = focused, sourceTab = tab, hostId = host.id, programs = programs,
     }
     active = flow
     guarded(cx, flow, function()

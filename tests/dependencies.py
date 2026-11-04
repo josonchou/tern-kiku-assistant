@@ -16,6 +16,7 @@ def run(h):
     h.name("configured-git-path")
     target = Path(h.picker(selected="/")["selected"])
     h.ctl("picker enter")
+    h.choose_new_tab_placement()
     created = h.created(target, "configured-git-path")
     registrations = h.git("worktree", "list", "--porcelain", "-z")
     records = registrations.split("\0\0")
@@ -38,6 +39,7 @@ def run(h):
     h.name("path-fallback-git")
     fallback_target = Path(h.picker(selected="/")["selected"])
     h.ctl("picker enter")
+    h.choose_new_tab_placement()
     fallback_created = h.created(fallback_target, "path-fallback-git")
     fallback_records = h.git("worktree", "list", "--porcelain", "-z").split("\0\0")
     assert any(record.startswith("worktree " + str(fallback_target) + "\0") for record in fallback_records)
@@ -91,6 +93,7 @@ def run(h):
     h.name("literal-executable-path")
     literal_target = Path(h.picker(selected="/")["selected"])
     h.ctl("picker enter")
+    h.choose_new_tab_placement()
     h.created(literal_target, "literal-executable-path")
     assert h.git("symbolic-ref", "--short", "HEAD", cwd=literal_target) == "literal-executable-path"
     for directory in (h.plugin, h.repo, h.root, literal_target):

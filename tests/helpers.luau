@@ -64,6 +64,23 @@ return function(M, manager, removal)
         [3] = {root = "/repo/tree", commonDir = "/repo/.git"},
     }, 7)
     eq(#matches, 1)
+    local safeSnapshot = {
+        tab = 1, session = 2, host = 7,
+        panes = {{pane = 1, cwd = "/repo/tree", path = nil, kind = "terminal",
+            floating = false, state = "idle", root = "/repo/tree", commonDir = "/repo/.git"}},
+    }
+    local sameIdentity = {
+        tab = 1, session = 2, host = 7,
+        panes = {{pane = 1, cwd = "/repo/tree", path = nil, kind = "terminal",
+            floating = false, state = "idle", root = "/repo/tree", commonDir = "/repo/.git"}},
+    }
+    local changedIdentity = {
+        tab = 1, session = 2, host = 7,
+        panes = {{pane = 1, cwd = "/repo/tree", path = nil, kind = "terminal",
+            floating = false, state = "idle", root = "/repo/other", commonDir = "/repo/.git"}},
+    }
+    eq(manager.sameCloseSnapshot(safeSnapshot, sameIdentity), true)
+    eq(manager.sameCloseSnapshot(safeSnapshot, changedIdentity), false)
     eq(removal.contains("/repo/tree", "/repo/tree/nested"), true)
     eq(removal.contains("/repo/tree", "/repo/tree-other"), false)
     eq(removal.contains("/", "/x"), true)

@@ -2,7 +2,7 @@
 """Native Tern + real Git integration tests. Uses an isolated config and temp repos.
 
 Requirements: Python 3, Git, Tern 0.9.5+, macOS (or a Tern-capable Linux display).
-Run: python3 tests/integration.py
+Run: python3 tests/integration.py [--worktree-native]
 Artifacts stay in the printed temporary directory. No user Tern config is edited.
 """
 import json
@@ -165,7 +165,17 @@ def tree_texts(node):
     return texts
 
 
+def choose_new_tab_placement():
+    placement = wait_for(
+        lambda state: state["picker"] and "新标签页（默认）" in state["picker"]["selected"],
+        "new worktree placement",
+    )
+    assert placement["picker"]
+    ctl("picker enter")
+
+
 def created(path, title):
+    """Wait for a worktree opened by the product; never choose its placement."""
     def matches(s):
         focused = s.get("focused") or {}
         cwd = focused.get("cwd", "")
@@ -183,11 +193,11 @@ def record(label):
 
 def main(dependencies_only=False, tools_only=False, restart_only=False,
          lazygit_only=False, lazygit_missing=None, lazygit_restart_only=False,
-         lazygit_non_git_only=False, lazygit_config_errors_only=False):
+         lazygit_non_git_only=False, lazygit_config_errors_only=False, worktree_native=False):
     global ROOT, SOCKET, REPO, PLUGIN, TERN_BIN, CTL_ENV
     native = None
     if (tools_only or lazygit_only or lazygit_missing or lazygit_non_git_only
-            or lazygit_config_errors_only):
+            or lazygit_config_errors_only or worktree_native):
         native = NativeWindow(ROOT)
         native.check_desktop()
         SOCKET = native.socket
@@ -221,7 +231,8 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
     configured_tools = ROOT / "configured tools with spaces"
     path_tools = ROOT / "launch PATH"
     if (dependencies_only or tools_only or restart_only or lazygit_only or lazygit_missing
-            or lazygit_restart_only or lazygit_non_git_only or lazygit_config_errors_only):
+            or lazygit_restart_only or lazygit_non_git_only or lazygit_config_errors_only
+            or worktree_native):
         path_tools.mkdir()
         if dependencies_only:
             system_git = shutil.which("git")
@@ -299,7 +310,13 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
                 },
             }
         else:
+            if worktree_native:
+                system_git = shutil.which("git")
+                assert system_git, "Git is required for the native worktree scenario"
+                (path_tools / "git").symlink_to(system_git)
             config = {"defaultPath": "", "keybinding": "", "lazygitKeybinding": ""}
+            if worktree_native:
+                config["worktreesPath"] = str(ROOT / "worktrees")
         (PLUGIN / "config.json").write_text(json.dumps(config))
     if native:
         native.extra_env.update({"STENCIL_FIXTURE_ROOT": str(ROOT / "crates" / "tern"),
@@ -318,6 +335,19 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
                    HOME=str(HOME_DIR))
         if dependencies_only or restart_only or lazygit_restart_only:
             env["PATH"] = str(path_tools)
+        if dependencies_only:
+            # Isolate the login-shell PATH fallback as well as the launch PATH.
+            login_shell = ROOT / "dependency-login-shell"
+            login_shell.write_text(
+                '#!/bin/sh\n'
+                'if [ "$1" = "-l" ] && [ "$2" = "-c" ]; then\n'
+                '  shift 2\n'
+                '  exec /bin/sh -c "$1"\n'
+                'fi\n'
+                'exec /bin/sh "$@"\n'
+            )
+            login_shell.chmod(0o755)
+            env["SHELL"] = str(login_shell)
         tern = shutil.which("tern")
         assert tern, "Tern is required; install it explicitly before running this scenario"
         TERN_BIN = tern
@@ -337,7 +367,8 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
                 time.sleep(0.1)
         ctl("plugins run reload_plugins" if native else "plugins fixtures")
         if (dependencies_only or tools_only or restart_only or lazygit_only or lazygit_missing
-                or lazygit_restart_only or lazygit_non_git_only or lazygit_config_errors_only):
+                or lazygit_restart_only or lazygit_non_git_only or lazygit_config_errors_only
+                or worktree_native):
             scenario_ctl = ctl
             if native:
                 scenario_ctl = lambda command: (
@@ -347,9 +378,19 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
                 repo=REPO, plugin=PLUGIN, root=ROOT, git=git, ctl=scenario_ctl, picker=picker,
                 type_text=type_text, replace_text=replace_text, begin=begin, name=name,
                 created=created, state=state, wait_for=wait_for, lua=lua, lua_json=lua_json,
+                choose_new_tab_placement=choose_new_tab_placement,
                 open_repo=open_repo, record=record, configured_tools=configured_tools, path_tools=path_tools,
                 host_path=host_path,
             )
+            if worktree_native:
+                from management import run_current_tab_scenario
+                run_current_tab_scenario(harness)
+                (ROOT / "worktree-native-report.json").write_text(json.dumps(
+                    {"passed": passed, "count": len(passed), "artifacts": str(ROOT),
+                     "tern": subprocess.check_output([tern, "--version"], text=True).strip()},
+                    ensure_ascii=False, indent=2,
+                ))
+                return
             if dependencies_only:
                 run_dependency_scenarios(harness)
                 (ROOT / "dependency-report.json").write_text(json.dumps(
@@ -437,6 +478,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         assert picker()["selected"] == str(target), picker()
         ctl("shot location-picker")
         ctl("picker enter")
+        choose_new_tab_placement()
         created(target, "feature/login-test")
         assert git("symbolic-ref", "--short", "HEAD", cwd=target) == "feature/login-test"
         assert git("rev-parse", "HEAD", cwd=target) == original_head
@@ -455,6 +497,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         child = target.parent / "child"
         assert picker()["selected"] == str(child)
         ctl("picker enter")
+        choose_new_tab_placement()
         created(child, "child")
         assert git("rev-parse", "HEAD", cwd=child) == child_head != original_head
         record("linked worktree source HEAD and parent candidates")
@@ -479,6 +522,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         ctl("picker enter")
         path = Path(picker(selected="/")["selected"])
         ctl("picker enter")
+        choose_new_tab_placement()
         created(path, "available")
         assert git("symbolic-ref", "--short", "HEAD", cwd=path) == "available"
         record("existing local branch stays attached")
@@ -491,6 +535,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         ctl("key enter")
         path = Path(picker(selected="/")["selected"])
         ctl("picker enter")
+        choose_new_tab_placement()
         created(path, "remote-feature")
         assert git("config", "branch.remote-feature.remote") == "origin"
         assert git("config", "branch.remote-feature.merge") == "refs/heads/remote-feature"
@@ -500,6 +545,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         name("scratch")
         path = Path(picker()["selected"])
         ctl("picker enter")
+        choose_new_tab_placement()
         created(path, "scratch (detached)")
         assert git("symbolic-ref", "--quiet", "HEAD", cwd=path, check=False).returncode == 1
         assert git("show-ref", "--verify", "refs/heads/scratch", check=False).returncode != 0
@@ -535,6 +581,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         based_path.parent.mkdir()
         replace_text(str(based_path))
         ctl("key enter")
+        choose_new_tab_placement()
         created(based_path, "from-occupied-base")
         assert git("rev-parse", "HEAD", cwd=based_path) == base_oid
         assert git("symbolic-ref", "--short", "HEAD", cwd=based_path) == "from-occupied-base"
@@ -548,6 +595,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         name("from-remote-base")
         remote_path = Path(picker()["selected"])
         ctl("picker enter")
+        choose_new_tab_placement()
         created(remote_path, "from-remote-base")
         assert git("rev-parse", "HEAD", cwd=remote_path) == remote_oid
         assert git("symbolic-ref", "--short", "HEAD", cwd=remote_path) == "from-remote-base"
@@ -574,6 +622,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         name("detached-from-base")
         detached_path = Path(picker()["selected"])
         ctl("picker enter")
+        choose_new_tab_placement()
         created(detached_path, "detached-from-base (detached)")
         assert git("rev-parse", "HEAD", cwd=detached_path) == detached_oid
         assert git("symbolic-ref", "--quiet", "HEAD", cwd=detached_path, check=False).returncode == 1
@@ -593,6 +642,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         custom = ROOT / "custom space" / "has ' quote 中文"
         replace_text(str(custom))
         ctl("key enter")
+        choose_new_tab_placement()
         created(custom, "collision")
         assert (first / "keep.txt").read_text() == "keep me"
         record("path conflict retains input; custom space/quote/Unicode path succeeds")
@@ -608,6 +658,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         name("renamed-after-conflict")
         path = Path(picker()["selected"])
         ctl("picker enter")
+        choose_new_tab_placement()
         created(path, "renamed-after-conflict")
         record("existing branch conflict can be renamed and retried")
 
@@ -634,6 +685,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         configured = REPO.parent / "configured" / "configured-test"
         assert picker(selected="configured-test")["selected"] == str(configured)
         ctl("picker enter")
+        choose_new_tab_placement()
         created(configured, "configured-test")
         record("config relative path resolves against main repository from a linked tree")
 
@@ -645,6 +697,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         configured_central = HOME_DIR / "trees" / REPO.name / "configured-worktrees"
         assert picker()["selected"] == str(configured_central), picker()
         ctl("picker enter")
+        choose_new_tab_placement()
         created(configured_central, "configured-worktrees")
         record("worktreesPath config replaces the centralized default directory")
 
@@ -662,6 +715,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         name("session-closed")
         path = Path(picker()["selected"])
         ctl("picker enter")
+        choose_new_tab_placement()
         deadline = time.monotonic() + 10
         while not marker.exists():
             assert time.monotonic() < deadline, "checkout hook did not run"
@@ -675,14 +729,10 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
             assert time.monotonic() < deadline, tree
             time.sleep(0.1)
         hook.unlink()
-        # Tern clips long toast details to the rendered width; the visible text
-        # must still be the in-order prefix of the report, path included.
-        reported = "来源本机会话已关闭。 · " + str(path)
-        visible = [text for text in tree_texts(tree_node) if text.startswith("来源本机会话已关闭")]
-        assert visible and all(reported.startswith(text) for text in visible), visible
-        assert any(len(text) > len("来源本机会话已关闭。 · ") for text in visible), visible
+        assert path.is_dir()
         assert git("symbolic-ref", "--short", "HEAD", cwd=path) == "session-closed"
-        record("successful worktree survives source-session closure and reports its path")
+        assert not any(pane.get("cwd") == str(path) for pane in lua_json("cx.session:panes()"))
+        record("successful worktree survives source-session closure without a replacement environment")
 
         empty = ROOT / "not-a-repo"
         empty.mkdir()
@@ -710,6 +760,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
             repo=REPO, plugin=PLUGIN, root=ROOT, git=git, ctl=ctl, picker=picker,
             type_text=type_text, replace_text=replace_text, begin=begin, name=name,
             created=created, state=state, wait_for=wait_for, lua=lua, lua_json=lua_json,
+            choose_new_tab_placement=choose_new_tab_placement,
             open_repo=open_repo, record=record,
         )
         run_management_scenarios(harness)
@@ -746,6 +797,9 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
 
 if __name__ == "__main__":
     arguments = set(sys.argv[1:])
+    if "--worktree-native" in arguments:
+        main(worktree_native=True)
+        raise SystemExit(0)
     if "--tools-only" in arguments:
         subprocess.run([sys.executable, str(Path(__file__).resolve()), "--tool-restart-only"], check=True)
     if "--lazygit-restart-only" in arguments:
