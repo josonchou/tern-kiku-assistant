@@ -7,7 +7,7 @@ from management import _select_worktree, _wait_management_rejection
 from removal import _checkout_contents, _registrations, _select_remove
 
 def _begin_dangerous(h, target, source=None):
-    _select_remove(h, target, source=source, action="危险移除 worktree")
+    _select_remove(h, target, source=source, action="强制移除")
     preview = h.picker(selected="取消")
     assert "取消" in (preview["selected"] or ""), preview
     return preview
@@ -28,8 +28,8 @@ def _authorize_to_external_confirmation(h, target, source=None):
 
 
 def _confirm_dangerous(h):
-    h.type_text("确认无外部使用并危险移除")
-    h.picker(selected="确认无外部使用并危险移除")
+    h.type_text("确认无外部使用并强制移除")
+    h.picker(selected="确认无外部使用并强制移除")
     h.ctl("picker enter")
 
 
@@ -72,7 +72,7 @@ def run(h):
     assert changed.read_text() == "local content explicitly discarded\n"
 
     # The separate action presents the risk review before any destructive choice.
-    _select_worktree(h, target, action="危险移除 worktree")
+    _select_worktree(h, target, action="强制移除")
     preview = h.picker(selected="取消")
     assert "取消" in (preview["selected"] or ""), preview
     assert target.is_dir() and target in _registrations(h)
@@ -90,8 +90,8 @@ def run(h):
     external = h.picker(selected="取消")
     assert "取消" in (external["selected"] or ""), external
     assert target.is_dir() and target in _registrations(h)
-    h.type_text("确认无外部使用并危险移除")
-    h.picker(selected="确认无外部使用并危险移除")
+    h.type_text("确认无外部使用并强制移除")
+    h.picker(selected="确认无外部使用并强制移除")
     h.ctl("picker enter")
     h.wait_for(
         lambda state: not state["picker"] and not target.exists()
@@ -124,7 +124,7 @@ def run(h):
         assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == unchanged_refs
 
     def begin_dangerous():
-        _select_worktree(h, target, action="危险移除 worktree")
+        _select_worktree(h, target, action="强制移除")
         return h.picker(selected="取消")
 
     # Viewing and editing the full path is read-only; it does not authorize removal.
@@ -190,8 +190,8 @@ def run(h):
     assert h.picker("prompt")["query"] == ""
     h.type_text(str(target))
     h.ctl("key enter")
-    h.type_text("确认无外部使用并危险移除")
-    h.picker(selected="确认无外部使用并危险移除")
+    h.type_text("确认无外部使用并强制移除")
+    h.picker(selected="确认无外部使用并强制移除")
     h.ctl("picker enter")
     h.wait_for(
         lambda state: not state["picker"] and not target.exists()
@@ -234,7 +234,7 @@ def run(h):
         assert _checkout_contents(ignored_target) == ignored_contents[ignored_target]
         assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == ignored_refs
 
-        _select_worktree(h, ignored_target, action="危险移除 worktree")
+        _select_worktree(h, ignored_target, action="强制移除")
         preview = h.picker(selected="取消")
         assert "取消" in (preview["selected"] or ""), preview
         assert ignored_name in json.dumps(h.ctl("tree"), ensure_ascii=False)
@@ -249,8 +249,8 @@ def run(h):
         assert "取消" in (external["selected"] or ""), external
         assert _registrations(h) == ignored_registrations
         assert _checkout_contents(ignored_target) == ignored_contents[ignored_target]
-        h.type_text("确认无外部使用并危险移除")
-        h.picker(selected="确认无外部使用并危险移除")
+        h.type_text("确认无外部使用并强制移除")
+        h.picker(selected="确认无外部使用并强制移除")
         h.ctl("picker enter")
         h.wait_for(
             lambda state: not state["picker"] and not ignored_target.exists()
@@ -299,7 +299,7 @@ def run(h):
     assert _checkout_contents(detached_target) == detached_contents[detached_target]
     assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == detached_refs
 
-    _select_worktree(h, detached_target, action="危险移除 worktree")
+    _select_worktree(h, detached_target, action="强制移除")
     preview = h.picker(selected="取消")
     assert "取消" in (preview["selected"] or ""), preview
     assert detached_oid in json.dumps(h.ctl("tree"), ensure_ascii=False)
@@ -311,8 +311,8 @@ def run(h):
     h.ctl("key enter")
     external = h.picker(selected="取消")
     assert "取消" in (external["selected"] or ""), external
-    h.type_text("确认无外部使用并危险移除")
-    h.picker(selected="确认无外部使用并危险移除")
+    h.type_text("确认无外部使用并强制移除")
+    h.picker(selected="确认无外部使用并强制移除")
     h.ctl("picker enter")
     h.wait_for(
         lambda state: not state["picker"] and not detached_target.exists()
@@ -365,7 +365,7 @@ def run(h):
     assert {name: (many_target / name).read_bytes() for name in many_files} == many_files
 
     def begin_many_dangerous():
-        _select_worktree(h, many_target, action="危险移除 worktree")
+        _select_worktree(h, many_target, action="强制移除")
         preview = h.picker(selected="取消")
         assert "取消" in (preview["selected"] or ""), preview
         return preview
@@ -394,8 +394,8 @@ def run(h):
     late_name = "zzzz-added-after-risk-preview.txt"
     late_file = many_target / late_name
     late_file.write_bytes(b"added after the complete risk preview\n")
-    h.type_text("确认无外部使用并危险移除")
-    h.picker(selected="确认无外部使用并危险移除")
+    h.type_text("确认无外部使用并强制移除")
+    h.picker(selected="确认无外部使用并强制移除")
     h.ctl("picker enter")
     _wait_management_rejection(h)
     assert many_target.is_dir() and late_file.read_bytes() == b"added after the complete risk preview\n"
@@ -411,8 +411,8 @@ def run(h):
     assert h.picker("prompt")["query"] == ""
     h.type_text(str(many_target))
     h.ctl("key enter")
-    h.type_text("确认无外部使用并危险移除")
-    h.picker(selected="确认无外部使用并危险移除")
+    h.type_text("确认无外部使用并强制移除")
+    h.picker(selected="确认无外部使用并强制移除")
     h.ctl("picker enter")
     h.wait_for(
         lambda state: not state["picker"] and not many_target.exists()
@@ -437,7 +437,7 @@ def run(h):
     }
     hard_refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
     hard_registrations = _registrations(h)
-    _select_remove(h, repo, action="危险移除 worktree")
+    _select_remove(h, repo, action="强制移除")
     _wait_management_rejection(h)
     assert {
         path: content for path, content in _checkout_contents(repo).items()
@@ -453,7 +453,7 @@ def run(h):
     locked_contents = _checkout_contents(locked)
     locked_registrations = _registrations(h)
     locked_refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
-    _select_remove(h, locked, action="危险移除 worktree")
+    _select_remove(h, locked, action="强制移除")
     _wait_management_rejection(h)
     assert locked.is_dir() and _checkout_contents(locked) == locked_contents
     assert _registrations(h) == locked_registrations
@@ -469,13 +469,24 @@ def run(h):
     stale_registrations = _registrations(h)
     stale_refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
     assert "prunable" in stale_registrations[stale]
-    _select_remove(h, stale, action="危险移除 worktree")
-    _wait_management_rejection(h)
+    _select_remove(h, stale, action="清理失效登记")
+    confirmation = h.picker(selected="取消")
+    assert "取消" in (confirmation["selected"] or ""), confirmation
+    h.type_text("确认清理失效登记")
+    h.picker(selected="确认清理失效登记")
+    h.ctl("picker enter")
+    h.wait_for(
+        lambda _state: stale not in _registrations(h),
+        "moved checkout registration is cleaned after confirmation",
+    )
     assert not stale.exists() and stale_moved.is_dir()
     assert _checkout_contents(stale_moved) == stale_contents
-    assert _registrations(h) == stale_registrations and "prunable" in _registrations(h)[stale]
+    assert _registrations(h) == {
+        path: record for path, record in stale_registrations.items() if path != stale
+    }
     assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == stale_refs
-    h.record("dangerous removal refuses a prunable registration without pruning or changing its checkout")
+    assert h.git("rev-parse", "refs/heads/external/dangerous-removal-prunable")
+    h.record("cleanup removes only a moved checkout registration, preserving files and branches")
 
     for flag, set_flag in (
         ("assume-unchanged", "--assume-unchanged"),
@@ -492,7 +503,7 @@ def run(h):
         hidden_contents = _checkout_contents(hidden)
         hidden_registrations = _registrations(h)
         hidden_refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
-        _select_remove(h, hidden, action="危险移除 worktree")
+        _select_remove(h, hidden, action="强制移除")
         _wait_management_rejection(h)
         assert hidden.is_dir() and _checkout_contents(hidden) == hidden_contents
         assert h.git("ls-files", "-v", "--stage", "-z", cwd=hidden) == index_state
@@ -509,7 +520,7 @@ def run(h):
     bare_registrations = _registrations_at(h, bare)
     bare_refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", cwd=bare)
     bare_contents = _checkout_contents(bare)
-    _select_remove(h, bare, source=bare_source, action="危险移除 worktree")
+    _select_remove(h, bare, source=bare_source, action="强制移除")
     _wait_management_rejection(h)
     assert bare.is_dir() and bare_source.is_dir()
     assert _checkout_contents(bare) == bare_contents
@@ -532,8 +543,8 @@ def run(h):
         "return cx.layout:split(" + str(source_pane) + ", 'right', {cwd="
         + json.dumps(str(subdirectory)) + "})"
     ))
-    h.type_text("确认无外部使用并危险移除")
-    h.picker(selected="确认无外部使用并危险移除")
+    h.type_text("确认无外部使用并强制移除")
+    h.picker(selected="确认无外部使用并强制移除")
     h.ctl("picker enter")
     _wait_management_rejection(h)
     assert in_use.is_dir() and subdirectory.is_dir()

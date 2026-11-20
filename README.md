@@ -2,11 +2,11 @@
 
 仓库名称：`tern-kiku-assistant`。稳定插件 ID 为 `kiku`；本地目录和远端仓库名称不因本说明而变更。本插件目前只支持 macOS/Linux 本机操作，不支持远程环境；远程功能留待后续统一实现。
 
-Kiku 助手在 Tern 中创建、发现和管理 Git 工作树，并安全关闭对应的标签页工作环境；提供按标签页与启动目录复用的 lazygit 与临时终端画中画、按会话与标签页汇总 Agent 状态的侧栏，并为主题色激活 block 描边。
+Kiku 助手在 Tern 中创建、发现和管理 Git 工作树，并安全关闭对应的标签页工作环境；提供按标签页与启动目录复用的 lazygit 与临时终端画中画、基于当前目录的 tiled nvim 编辑窗格，以及按会话与标签页汇总 Agent 状态的侧栏。
 
 ## 安装
 
-需要支持 `cx:pick` / `cx:prompt` 的 Tern。工作树创建、打开和管理需要本机 Git；正常及危险移除另需本机 `realpath`。lazygit 仅供 lazygit 工具使用，缺失时不影响工作树操作或临时终端；lazygit 启动环境还须能使用 Git。依赖按功能独立门控，不自动安装程序。Git、lazygit 和 realpath 均可在插件配置中指定单个可执行文件路径；配置路径不可用时会回退本机 `PATH`，两者均不可用才停用相应功能。Tern 由 Finder／daemon 启动时继承的 `PATH` 可能不含用户 shell 配置里的目录（例如 Homebrew）；此时插件会用本机登录 shell 读取一次用户 `PATH` 再解析，结果按本次插件运行缓存。显式配置始终优先。临时终端使用 Tern 默认 shell，不另设 shell 配置。
+需要支持 `cx:pick` / `cx:prompt` 的 Tern。工作树创建、打开和管理需要本机 Git；移除及强制移除另需本机 `realpath`。lazygit 仅供 lazygit 工具使用，缺失时不影响工作树操作、临时终端或 nvim；nvim 仅用于打开编辑器窗格，缺失时该命令隐藏，其他功能不受影响。lazygit 启动环境还须能使用 Git。依赖按功能独立门控，不自动安装程序。Git、lazygit、nvim 和 realpath 均可在插件配置中指定单个可执行文件路径；配置路径不可用时会回退本机 `PATH`，两者均不可用才停用相应功能。Tern 由 Finder／daemon 启动时继承的 `PATH` 可能不含用户 shell 配置里的目录（例如 Homebrew）；插件会用本机**交互登录 shell**（`SHELL -ilc`，包含 `.zshrc` 等交互配置）读取用户 `PATH`，并把结果并入 lazygit 启动路径与依赖解析；结果按本次插件运行缓存。显式配置始终优先。临时终端使用 Tern 默认 shell，不另设 shell 配置。
 
 ```bash
 tern plugin link ~/Workspace/tern-kiku-assistant
@@ -22,23 +22,26 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 | --- | --- |
 | 打开 lazygit | **Ctrl+B → Option+G** |
 | 打开临时终端 | **Ctrl+B → t** |
+| 打开 nvim | **Ctrl+B → Ctrl+E** |
 | 结束当前工具浮窗 | **Ctrl+B → Shift+Q** |
 
 **lazygit** 与**临时终端**都默认在来源窗格右下角打开 Tern 原生 PiP，使用同一套创建、复用、恢复和结束流程。启动目录取当前聚焦 block 的可靠绝对 `PaneInfo.cwd`，包括 OMP/agent、Git、File 等非终端 block；不追溯最初来源，也不强制切到 Git 根目录。目录未知时拒绝，不把原生 block 的 file/root `path` 猜作目录。非 Git 目录仍可打开临时终端；lazygit 会在创建任何 pane 前执行 `git rev-parse --is-inside-work-tree`，不是 Git 仓库时直接提示并停止，不启动 lazygit，也不会自动执行 `git init`。
 
 **单实例按“创建时的 tab + 启动目录 + 工具类型”区分**。同一 tab、同一启动目录下，lazygit 和临时终端各保留一个受管实例；从该 tab 内另一个同目录窗格打开，会复用同一个对应工具。两种工具可以同时显示，不自动收起对方。不同 tab 或不同启动目录互不混用。目录采用 Tern 继承到的绝对路径，不额外合并符号链接别名。
 
-启动目录和创建 tab 是固定归属：从 A 启动的终端 `cd` 到 B 后，从 A 再打开仍找回它，不重置其内部目录。手动将工具移到另一 tab 后，从原 tab 再打开会带回原实例。每次打开恢复默认形态——两者都回到右下角 PiP 并聚焦——而不是保留手动拖动、缩放或停靠位置；不会重启程序或重排无关 block。尺寸采用 Tern 原生默认，不承诺固定百分比。
+**nvim block 是当前标签页内的 tiled 编辑窗格**，不浮动、不进入 PiP：以聚焦 pane 的绝对 `cwd` 为启动目录（并作为目录参数传给 nvim，等价于 `nvim <目录>`），在来源窗格右侧分屏并聚焦。同一 tab + 启动目录再次打开会聚焦已有窗格；记录写入插件 kv，插件重载后仍可复用，不同 tab 或目录各开一个。nvim 退出后由 Tern 原生关闭该窗格，插件通过 `pane_closed` 清除记录，不轮询 pane 状态；用户原生关闭时同样清除。它不参与 Shift+Q 结束、Park 恢复或重载认领，生命周期交给 Tern 原生；在 Agent 侧栏与 Kiku Bar 中按原生「终端 · nvim」出现。不带文件参数，也不提供额外启动参数配置。
 
-两种工具都使用原生 PiP 的聚焦放大、失焦小卡片、调整尺寸、拖动、展开、贴边隐藏和停靠；展开填满所属窗格区域，不保证占满整个 tab。Tern 0.9.5 的插件 API 没有设置 PiP 尺寸或自动展开的入口，因此插件只能以聚焦状态打开（原生允许的最大标准尺寸），展开仍需用户操作。原生 **stash** 贴边隐藏仍留边缘标签；Tern 原生的 **Park pane** 使用 **park** 收进会话牌堆，二者不同，插件不再提供自己的收起快捷键。停放保留程序与任务，再次打开可以恢复原实例。
+启动目录和创建 tab 是固定归属：从 A 启动的终端 `cd` 到 B 后，从 A 再打开仍找回它，不重置其内部目录。手动将工具移到另一 tab 后，从原 tab 再打开会带回原实例。每次打开恢复默认形态——两者都回到右下角 PiP、应用配置尺寸并聚焦——而不是保留手动拖动、缩放或停靠位置；不会重启程序或重排无关 block。`lazygitSize` 与 `terminalSize` 分别配置宽高比例，默认均为 `[1, 1]`，请求所属窗格区域内宿主允许的最大尺寸。
+
+两种工具都使用原生 PiP 的聚焦放大、失焦小卡片、调整尺寸、拖动、展开、贴边隐藏和停靠。尺寸使用 Tern 的 `FloatOpts.size`，设置的是 glance 尺寸，聚焦仍由原生放大；宿主会裁限实际尺寸，因此默认尽量放大，但不保证全屏或覆盖整个 tab。插件不自动调用 Zoom；原生展开仍由用户操作，且只填满所属窗格区域。原生 **stash** 贴边隐藏仍留边缘标签；Tern 原生的 **Park pane** 使用 **park** 收进会话牌堆，二者不同，插件不再提供自己的收起快捷键。停放保留程序与任务，再次打开可以恢复原实例。
 
 命令面板的“恢复收起的工具”列出按 pane 归属仍然有效的停放 lazygit 与临时终端（包括插件重载后按记录认领的实例）：原归属 tab 存在时回到原 tab；原 tab 已消失时，显式恢复到当前 tab 并重新建立归属。若已有同键实例，先选择打开已有实例或取消，原停放实例保持原样，不自动关闭任意一个。来源窗格单独关闭不再主动收起或结束工具；关闭整个 tab、会话或宿主仍遵循 Tern 原生规则，插件不复活已结束的进程。
 
 **Shift+Q 结束当前工具浮窗，包括 lazygit 与临时终端，不操作普通窗格**。收起交给 Tern 原生 **Park pane**：插件按 pane 归属继续管理已停放的实例，不要求由插件触发停放。结束需确认，默认取消，确认框展示该窗格实时的标题、目录与前台命令（或“无前台命令”），不再写死程序名。确认后按 pane ID 关闭，不删除终端中创建的文件。裸 **Esc／Ctrl+C** 交给程序，插件不拦截；lazygit 自身的切换、关闭和退出仍使用原生操作。
 
-**激活 block 描边**：插件通过 `tern.css` 安装全局样式，仅给**激活且未 zoom** 的 block 添加当前主题 `--accent` 色的圆角描边，并隐藏该状态下原有的顶部渐变线；PiP 正常聚焦时同样保留主题色描边。**非激活 block 与 zoom 放大的 block 完整沿用 Tern 官方样式**，不叠加插件描边或淡出层；退出 zoom 后，仍激活的 block 恢复插件描边。
+**block 外观完整沿用 Tern 原生样式**：插件不再为激活 block 安装自定义描边，也不隐藏原生顶部渐变线；tiled、PiP、float／studio 与 zoom 状态的边框、发光和焦点提示均由 Tern 自己绘制。
 
-**启动不显示内部命令**：临时终端沿用 Tern 默认交互 shell（登录参数与 shell integration 不变），插件通过私有启动目录和宿主 `spawn` 钩子在该 shell 启动前静默记录 PID，供排障与记录使用，不再向终端键入 `printf`／标记。lazygit 直接用 `Launch.command` 在创建时启动，不向 shell 键入命令，因此创建流程不等待提示符。默认 shell 不是受支持形态时，插件保留窗格并提示原因，不静默降级。
+**启动不显示内部命令**：临时终端沿用 Tern 默认交互 shell（登录参数与 shell integration 不变），插件通过私有启动目录和宿主 `spawn` 钩子在该 shell 启动前静默记录 PID，供排障与记录使用，不再向终端键入 `printf`／标记。lazygit 直接用 `Launch.command` 在创建时启动，不向 shell 键入命令，因此创建流程不等待提示符。其 `PATH` 来自交互登录 shell 并前置私有 Git bridge，因此 lazygit 启动的编辑器、diff／合并工具与普通终端使用同一套程序路径。默认 shell 不是受支持形态时，插件保留窗格并提示原因，不静默降级。
 
 **安全模式**：工具归属只由「记录时的 pane ID + 主机、会话、归属 tab、启动目录」决定；pane 仍存在且是 terminal／agent 窗格即管理，不再校验 PID、父进程或启动代次。因此原生 Restart 后的同一 pane 仍可复用、被原生停放和结束，插件重载后也会按记录认领仍存在的 pane；pane 不存在时不认领任何对象。代价是：重启后的空 shell 仍可被停放／关闭，Shift+Q 关闭的可能已不是原来的 lazygit 或终端任务；确认框以实时 pane 信息呈现。不承诺多个窗口并发打开时全局唯一。
 
@@ -46,9 +49,9 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 工具创建调用抛异常时，插件不会因“暂未看到新窗格”就自动重试。存在候选时等待其确认关闭后解除占位；没有可观察候选时保留“不确定结果”状态，请先通过原生界面检查，再重载插件解除。这样避免重复启动，但不承诺异常自动回滚。
 
-插件仅在确认来源属于本机且目录可知时执行本机操作；远程上下文、主机或来源目录未知时拒绝，不把远程路径当成本机路径。配置的可执行程序路径应指向单个可执行文件，而不是 shell 命令；显式路径存在且可执行时优先，未配置、失效或不可执行时回退到本机 `PATH`，并说明实际使用路径；两者均不可用时停用相应功能并说明本机、程序、配置位置及原因。独立的 `realpath` 缺失只影响正常与危险移除，不影响创建、打开或快捷工具。命令面板会按依赖隐藏不可用的启动项；快捷键或直接调用仍会检查依赖并提示，不会先创建终端再报告缺失。
+插件仅在确认来源属于本机且目录可知时执行本机操作；远程上下文、主机或来源目录未知时拒绝，不把远程路径当成本机路径。配置的可执行程序路径应指向单个可执行文件，而不是 shell 命令；显式路径存在且可执行时优先，未配置、失效或不可执行时回退到本机 `PATH`，并说明实际使用路径；两者均不可用时停用相应功能并说明本机、程序、配置位置及原因。独立的 `realpath` 缺失只影响移除与强制移除，不影响创建、打开或快捷工具；`nvim` 缺失只隐藏 nvim 命令，其余功能不受影响。命令面板会按依赖隐藏不可用的启动项；快捷键或直接调用仍会检查依赖并提示，不会先创建终端再报告缺失。
 
-快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.realpath`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；新增 `worktreesPath` 作为集中默认目录。以下示例展示可配置字段，不要求覆盖现有用户配置：
+快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.open_nvim`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.nvim`、`executables.realpath`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；新增 `worktreesPath` 作为集中默认目录。以下示例展示可配置字段，不要求覆盖现有用户配置：
 
 ```json
 {
@@ -58,10 +61,14 @@ tern plugin link ~/Workspace/tern-kiku-assistant
   "manageKeybinding": "",
   "lazygitKeybinding": "ctrl+b>alt+g",
   "terminalKeybinding": "ctrl+b>t",
+  "nvimKeybinding": "ctrl+b>ctrl+e",
   "endToolKeybinding": "ctrl+b>shift+q",
+  "lazygitSize": [1, 1],
+  "terminalSize": [1, 1],
   "executables": {
     "git": "",
     "lazygit": "",
+    "nvim": "",
     "realpath": ""
   },
   "agentsSidebar": {
@@ -120,7 +127,7 @@ Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停�
 - 侧栏只注入本机 host 的标签页。远程会话的 Agent 仍可显示并跳转，但远程标签页不会出现侧栏（需要在该机器安装本插件）。
 - 窗口半部每 1 秒采样、Block 默认每 500 ms 读取（配置 `readMs` 达到 100 ms 时 Block 沿用该值）；点击/Enter/关注/返回四类跳转共用同一「核验目标 → 切换 → 确认到达」路径，意图轮询默认 40 ms。隔离实测（macOS，控制通道开销已计入/扣除）见 `docs/verification.md`。
 - 每行窗格右侧有一个独立的 **× 关闭**入口，悬停该行或选中时出现（未激活时不占视觉、也不可点），与跳转区域分开：空闲窗格直接关闭；运行中、等待输入或状态未知时先弹默认取消的风险确认。确认后仍走 Tern 原生关闭，未保存内容继续由原生「保存／不保存／取消」保护。关闭成功后清理关注与访问历史；失败保留条目，不误报成功，也不删除工作树、目录或分支。
-- 底部固定 **关注** 与 **操作** 两个入口（也可用 `a` / `o`）。**关注**切换紧凑视图，只列「等待输入」与「完成未读」，不受树折叠影响，空态可切回完整树；模式按各自侧栏分别记住，跳到其他标签页不强制切换。**操作**显示当前对象并可改选（不会跳转），再提供新 omp、临时终端、lazygit 与「查看详情」；新 omp 在对象所属会话新建标签页，临时终端与 lazygit 沿用既有实例复用与安全规则，均只支持本机对象，目录未知或远程对象会说明原因。
+- 底部固定 **关注** 与 **操作** 两个入口（也可用 `a` / `o`）。**关注**切换紧凑视图，只列「等待输入」与「完成未读」，不受树折叠影响，空态可切回完整树；模式按各自侧栏分别记住，跳到其他标签页不强制切换。**操作**显示当前对象并可改选（不会跳转），再提供新 omp、临时终端、lazygit、打开 nvim 与「查看详情」；新 omp 在对象所属会话新建标签页，临时终端、lazygit 与 nvim 沿用既有实例复用与安全规则，均只支持本机对象，目录未知或远程对象会说明原因。
 - **Kiku：返回上一个工作窗格**记录本次运行中当前窗口的真实访问历史（含原生点击与快捷键，不含侧栏与内部临时聚焦）。A→B→C 后返回到 B，再返回到 C；失效目标跳过。默认不绑定快捷键，可在 `agentsSidebar.previousKeybinding` 配置，命令面板始终可用。
 - 新建侧栏时以布局树最左上方的普通窗格为锚点，不再跟随当前焦点；已有侧栏不自动归位。侧栏仍是普通分屏，复杂上下布局不保证整列通高，原生移动和 zoom 仍可改变其位置或可见性。
 - **跨标签页宽度统一**：Tern 没有设置窗格宽度的 API，插件按分屏比例统一所有标签页（含其他 session）的侧栏宽度。启用时以当前标签页的侧栏为基准，之后每 2 秒纠偏一次、切到某标签页时也会立即校正；侧栏在布局树的任意层级都能定位（含上下分屏、嵌套分屏），按它占整窗的比例对齐。
@@ -154,7 +161,7 @@ Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停�
 
 ### 管理已有 worktree
 
-从本机仓库内的命令面板运行 **Kiku 助手: 管理 Git worktree**，或配置独立的 `manageKeybinding` 快捷键。选择当前仓库中 Git 登记的 worktree 后，可选择 **打开／切换**、**关闭工作环境**、**正常移除 worktree** 或独立的 **危险移除 worktree**。列表包括 Git 或其他工具直接创建的 worktree；插件根据 Git 仓库身份和本机 pane cwd 发现有效标签页，优先复用，若有多个匹配项则让你选择。仅在没有可复用环境时，打开操作才询问 **新标签页／当前标签页**，默认新标签页；关闭时没有有效绑定则拒绝，不会新建标签页。
+从本机仓库内的命令面板运行 **Kiku 助手: 管理 Git worktree**，或配置独立的 `manageKeybinding` 快捷键。选择当前仓库中 Git 登记的 worktree 后，可选择 **打开／切换**、**关闭工作环境**、**移除** 或 **强制移除**。目录已不存在的登记改为 **清理失效登记**。列表包括 Git 或其他工具直接创建的 worktree；插件根据 Git 仓库身份和本机 pane cwd 发现有效标签页，优先复用，若有多个匹配项则让你选择。仅在没有可复用环境时，打开操作才询问 **新标签页／当前标签页**，默认新标签页；关闭时没有有效绑定则拒绝，不会新建标签页。
 
 打开／关闭前会核对实际 Git root 与所选登记路径；目标 `.git` 失效而回退到父仓库时拒绝，不误用父工作环境。新建结果也会检查目标本身仍是 Git 根，打开失败时保留已创建的 worktree。合法符号链接父目录仍受支持，按 Git 登记的规范路径打开。
 
@@ -166,33 +173,35 @@ Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停�
 
 关闭不移除 worktree、目录或分支，不提供强制关闭。预期的安全拒绝直接显示原因及手动处理建议；部分关闭失败时报告已关闭的 pane 并停止，不继续扩大操作范围。
 
-正常移除仅针对身份已确认、未锁定且干净的 linked worktree；主工作树通过最新 Git 登记中的主工作树项识别，与发起操作的来源 worktree 分开。界面检查 tracked、untracked、ignored 文件、隐藏索引标记、Detached HEAD 的本地／远程分支及标签保护、未完成 Git 操作及其恢复状态，以及当前窗口内 tiled、floating、parked pane 的 cwd、原生 path 和本机 file URL。可见本机 pane 缺少可核实位置、host 归属不明、身份不符或安全状态不完整时拒绝；远程 pane 不按本机路径误判。确认列表默认选取消；“查看完整目标路径…”会显示完整路径，返回原确认列表时不会刷新审查基线。最终确认会重新审查 Git 登记、仓库身份、文件／索引／refs、未完成 Git 操作和可见 pane；状态变化即停止。成功后只移除目标目录及 Git 登记，保留分支和其他工作树。
+移除仅针对身份已确认、未锁定且干净的 linked worktree；主工作树通过最新 Git 登记中的主工作树项识别，与发起操作的来源 worktree 分开。界面检查 tracked、untracked、ignored 文件、隐藏索引标记、Detached HEAD 的本地／远程分支及标签保护、未完成 Git 操作及其恢复状态，以及当前窗口内 tiled、floating、parked pane 的 cwd、原生 path 和本机 file URL。可见本机 pane 缺少可核实位置、host 归属不明、身份不符或安全状态不完整时拒绝；远程 pane 不按本机路径误判。确认列表默认选取消；“查看完整目标路径…”会显示完整路径，返回原确认列表时不会刷新审查基线。最终确认会重新审查 Git 登记、仓库身份、文件／索引／refs、未完成 Git 操作和可见 pane；状态变化即停止。成功后只移除目标目录及 Git 登记，保留分支和其他工作树。
 
-危险移除用于明确放弃目标工作树中的本地修改、未跟踪文件、忽略文件，或无分支／标签保护的 Detached 提交。先查看风险预览；**查看完整目标路径…** 只是只读预览，不构成授权。选择 **继续：输入完整目标路径** 后，输入框初始为空，必须重新输入与目标完全一致的完整路径，再明确确认**无外部使用**。任一级按 Esc 或选择取消都不执行移除；路径不符可重新输入或取消。最终确认前插件会重新检查 Git 登记、仓库身份、HEAD／分支、风险清单、refs、未完成 Git 操作与当前窗口可见 pane；相关状态变化会取消本次操作并要求重新审阅。超长风险列表会在风险项前明确说明未展示项也会被丢弃；选择风险行可打开完整内容预览，编辑后回车仅返回原风险基线，不构成授权。
+强制移除用于明确放弃目标工作树中的本地修改、未跟踪文件、忽略文件、未解决冲突、未完成 Git 操作及其恢复数据（包括 autostash），或无分支／标签保护的 Detached 提交。先查看风险预览；未完成操作及恢复数据风险优先展示，冲突文件单独标注。**查看完整目标路径…** 只是只读预览，不构成授权。选择 **继续：输入完整目标路径** 后，输入框初始为空，必须重新输入与目标完全一致的完整路径，再明确确认**无外部使用**。任一级按 Esc 或选择取消都不执行移除；路径不符可重新输入或取消。最终确认前插件会重新检查 Git 登记、仓库身份、HEAD／分支、风险清单、refs、未完成 Git 操作标记与当前窗口可见 pane；相关状态变化会取消本次操作并要求重新审阅。超长风险列表会在风险项前明确说明未展示项也会被丢弃；选择风险行可打开完整内容预览，编辑后回车仅返回原风险基线，不构成授权。
 
-危险入口只在上述复查一致时执行一次 `git worktree remove --force -- <path>`，保留对应分支；它不会自动关闭程序，也不会越过主工作树、锁定或失效登记、仍被可见环境使用、嵌套 worktree／子模块、路径身份不符或状态无法确认等硬保护。不自动 unlock、删除分支、清理登记或重试。Git 移除失败或超时可能已部分删除目标内容或登记；提示不代表事务回滚。不要据此认定目录／登记完整保留，也不要自动补救或重试，请先检查目录与 `git worktree list` 的实际状态。
+强制入口只在上述复查一致时执行一次 `git worktree remove --force -- <path>`，保留对应分支；它不会自动关闭程序，也不会越过主工作树、锁定或目录仍存在的失效登记、仍被可见环境使用、嵌套 worktree／子模块、路径身份不符或状态无法确认等硬保护。不自动 unlock、删除分支、清理登记或重试。Git 移除失败或超时可能已部分删除目标内容或登记；提示不代表事务回滚。不要据此认定目录／登记完整保留，也不要自动补救或重试，请先检查目录与 `git worktree list` 的实际状态。
+
+目录已不存在的失效登记（Git 标记 PRUNABLE 且目标路径不存在）在管理菜单中以 **清理失效登记** 取代移除／强制移除。确认前重新核对登记、来源仓库、嵌套关系与 refs；确认后只执行一次 `git worktree remove -- <path>`，删除 Git 登记并保留分支，不删除任何文件或目录，也不顺带清理其他失效登记。锁定、bare、主工作树、目录仍存在或身份无法确认的登记仍拒绝。
+
+**强制移除** 的文字使用 Tern 主题危险色 `--bad`。原生 picker 没有逐项颜色字段，插件在独立的 `picker-danger` sheet 中以 picker placeholder 前缀限定管理动作列表，并按固定第 4 项定位；调整动作顺序时需要同步该规则。旧版 Tern 若无法解析该选择器，只丢失这一条着色，不影响 Kiku Bar 主样式。
 
 插件仅能检查当前窗口可见的本机会话；其他窗口、外部终端及其他工具的使用情况仍须由操作者确认。它不保证检测所有外部进程或跨窗口原子性，也不会自动关闭这些外部环境。完整真实验证记录见 [`docs/verification.md`](docs/verification.md)。
 
-无法完整审查的嵌套仓库、子模块、嵌套 worktree、无效或锁定登记、身份未知状态均拒绝移除。正常与危险移除都拒绝目标 worktree 中未完成的 merge／autostash、cherry-pick、revert、rebase、sequencer 或 bisect 状态；请先保存需要保留的内容，再在 Git 中手动结束或中止操作。审查需要 Git 支持 `for-each-ref --include-root-refs`，且能读取目标 worktree 的 private Git 状态；不支持或无法确认时拒绝移除，不作隐式降级。安全状态读取以及普通／危险移除前的最终 Git 检查，均以命令级 `core.fsmonitor=false` 绕过陈旧文件监视缓存，不改写 Git 配置；路径安全检查依赖系统 `realpath`（macOS/Linux），命令不可用或身份无法确认时拒绝移除。
+无法完整审查的嵌套仓库、子模块、嵌套 worktree、无效或锁定登记、隐藏索引标记及身份未知状态均拒绝移除。普通移除拒绝未解决冲突，以及目标 worktree 中未完成的 merge／autostash、cherry-pick、revert、rebase、sequencer 或 bisect 状态；可以先保存内容并手动结束或中止操作，也可以通过**强制移除**明确放弃冲突及操作恢复数据。强制入口不自动执行 abort／continue，不把已识别的冲突或操作标记视为未知状态；格式异常或无法读取的状态仍拒绝。审查需要 Git 支持 `for-each-ref --include-root-refs`，且能读取目标 worktree 的 private Git 状态；不支持或无法确认时拒绝移除，不作隐式降级。安全状态读取以及移除／强制移除前的最终 Git 检查，均以命令级 `core.fsmonitor=false` 绕过陈旧文件监视缓存，不改写 Git 配置；路径安全检查依赖系统 `realpath`（macOS/Linux），命令不可用或身份无法确认时拒绝移除。
 
 ## worktree 目录规则
 
-新建 worktree 的默认目录是 `~/.tern-kiku/worktrees/<仓库名>/<分支名>`；`worktreesPath` 可覆盖，兄弟目录候选仍然保留。选择目录时按以下顺序生成候选：
+新建 worktree 的默认目录是 `~/.tern-kiku/worktrees/<项目名>-<分支名>`；分支名中的 `/` 会在目录名里转成 `-`，默认目录只占一层。`worktreesPath` 可覆盖，兄弟目录候选仍然保留。选择目录时按以下顺序生成候选：
 
-1. `worktreesPath`（默认 `~/.tern-kiku/worktrees`）下的仓库目录，再接分支名或工作树名称。仓库名取主工作树的目录名，裸仓库会去掉结尾的 `.git`。
-2. 列出已有 linked worktree 的父目录；从 linked worktree 发起时优先其父目录。
-3. 加入 `config.json` 中的 `defaultPath`，去重。
+1. `worktreesPath`（默认 `~/.tern-kiku/worktrees`）下直接拼 `<项目名>-<分支名或工作树名称>`。项目名取主工作树的目录名，裸仓库会去掉结尾的 `.git`；名称中的 `/` 全部换成 `-`。
+2. 列出已有 linked worktree 的父目录；从 linked worktree 发起时优先其父目录。这些候选只拼 `<分支名或工作树名称>`，同样把 `/` 换成 `-`，不再按仓库名分层。
+3. 加入 `config.json` 中的 `defaultPath`，去重；同样只拼扁平名称。
 4. 如果以上都没有候选，使用主仓库的上一级目录。
-5. 在各候选后拼接分支名或工作树名称，最后提供“其他目录…”。
+5. 自动候选已存在时从 `-2` 起追加序号，列表展示最终路径；目录名超过 240 字节时按 UTF-8 字符边界截断并追加 `-<8 位十六进制>` 稳定哈希。
 
 例如主仓库为 `/Users/you/Workspace/app`，还没有其他 worktree，新分支为 `feature/login`：
 
 ```text
 ~/.tern-kiku/worktrees/
-└── app/
-    └── feature/
-        └── login/           # 新分支 feature/login
+└── app-feature-login/       # 新分支 feature/login
 ```
 
 `worktreesPath` 和 `defaultPath` 的相对路径以主仓库目录解析；“其他目录”输入的相对路径以来源工作树的根目录解析。三者均支持绝对路径及 `~/`。`worktreesPath` 设为空字符串时关闭集中默认目录。
@@ -212,12 +221,13 @@ Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停�
 }
 ```
 
-- `worktreesPath`：新建 worktree 的集中默认目录，默认 `~/.tern-kiku/worktrees`。其下按主工作树的目录名分仓，再拼接分支名或工作树名称；空字符串关闭该候选。
+- `worktreesPath`：新建 worktree 的集中默认目录，默认 `~/.tern-kiku/worktrees`。其下直接生成 `<项目名>-<分支名或工作树名称>` 单层目录，名称中的 `/` 转为 `-`；空字符串关闭该候选。
 - `defaultPath`：额外的候选父目录，排在集中默认目录和已有 worktree 父目录之后。空字符串表示不添加。
 - `keybinding`：创建 worktree 的快捷键。`>` 分隔先后按下的组合键，`+` 表示同时按下；空字符串回退到 `ctrl+b>shift+g`。
 - `manageKeybinding`：管理 worktree 的独立快捷键，格式相同；空字符串表示不绑定，仍可从命令面板运行。
-- `lazygitKeybinding`、`terminalKeybinding`、`endToolKeybinding`：对应快捷工具的可配置快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>shift+q`。收起使用 Tern 原生 **Park pane**，不再有插件键位。
-- `executables.git`、`executables.lazygit`、`executables.realpath`：对应程序的本机可执行文件路径；留空或路径不可用时从本机 `PATH` 回退查找。Git、lazygit、realpath 各按依赖门控对应功能，不会自动安装程序。
+- `lazygitKeybinding`、`terminalKeybinding`、`nvimKeybinding`、`endToolKeybinding`：对应快捷操作的快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>ctrl+e`、`ctrl+b>shift+q`。收起使用 Tern 原生 **Park pane**，不再有插件键位。
+- `lazygitSize`、`terminalSize`：对应工具 PiP 的 `[宽度比例, 高度比例]`，默认均为 `[1, 1]`，请求所属窗格区域内宿主允许的最大尺寸。两个数都必须大于 `0` 且不超过 `1`，例如 `[0.8, 0.7]`；新建、复用和停放恢复时都会应用。实际尺寸受 Tern 限制，不保证精确百分比或全屏，不修改 nvim 分屏尺寸。
+- `executables.git`、`executables.lazygit`、`executables.nvim`、`executables.realpath`：对应程序的本机可执行文件路径；留空或路径不可用时从本机 `PATH` 回退查找。Git、lazygit、nvim、realpath 各按依赖门控对应功能，不会自动安装程序。
 - `agentsSidebar`：Agent 侧栏配置。`columns` 是目标列数（只影响新建侧栏，之后尊重拖动）；`sampleMs` 是窗口采样间隔，`readMs` 是意图轮询间隔（Block 读取默认 500 ms，配置值达到 100 ms 时沿用）；`visibleRows` 是列表最大可见行；`showModel` 控制工作树标签后是否附加模型；`toggleKeybinding`／`nextKeybinding` 对应两个动作；`staleRecentMs`／`staleIdleMs`／`staleOldMs` 是 2 分钟、1 小时、24 小时三档，必须递增；`previousKeybinding` 是“返回上一个工作窗格”的快捷键，空字符串表示只用命令面板。
 - 原有配置字段仍按原语义读取，新增字段采用默认值；不必将示例完整复制到已有配置中。未知字段或字段类型错误会明确报错，并阻止新工具启动，不会静默使用默认配置。`hideToolKeybinding` 已随收起动作移除；旧配置若保留该字段会被当作未知配置项，需要删除。
 
@@ -234,11 +244,11 @@ Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停�
 - 仅支持 macOS / Linux 本机仓库；Tern 管理的远程会话会被拒绝。Windows、iOS、web 不支持。普通终端里手动运行的 SSH 嵌套会话不在支持范围内；远程功能留待后续统一实现。
 - 没有首个提交的仓库没有可用 HEAD；插件会显示 Git 错误。先完成首次提交再使用。
 - 普通终端需要正常报告当前目录（Tern 默认 shell integration）；其他来源 block 的目录以 `PaneInfo.cwd` 为准。
-- 外部程序缺失时按功能停用并说明：`executables.<name>` 无效会回退 `PATH`；进程 `PATH` 未命中时还会经本机登录 shell 解析一次，仍找不到才提示不可用。
+- 外部程序缺失时按功能停用并说明：`executables.<name>` 无效会回退 `PATH`；进程 `PATH` 未命中时还会经本机交互登录 shell 解析一次。交互登录 `PATH` 也会并入 lazygit 启动路径，确保其外部编辑器与合并工具可用；仍找不到才提示不可用。
 
 ## 开发和验证
 
-插件无需构建；Python、Node 不是运行依赖。运行时需要 Tern/Luau，各功能独立检查程序：工作树操作需要 Git，正常／危险移除另需系统 `realpath`，lazygit 工具需要 lazygit 和 Git；临时终端只沿用 Tern 默认 shell。Python 3 用于代码级和原生集成验证。
+插件无需构建；Python、Node 不是运行依赖。运行时需要 Tern/Luau，各功能独立检查程序：工作树操作需要 Git，移除／强制移除另需系统 `realpath`，lazygit 工具需要 lazygit 和 Git；临时终端只沿用 Tern 默认 shell。Python 3 用于代码级和原生集成验证。
 
 ```bash
 # 为编辑器生成与本机 Tern 匹配的声明文件（已 gitignore）
@@ -280,10 +290,10 @@ lib/executables.luau     # 本机外部程序解析、探测和功能门控
 lib/tools.luau           # 固定 tab/启动目录实例、pane 归属与两类工具 PiP/停放管理
 lib/tool_identity.luau   # 工具记录、私有启动交接目录与 pane 归属的持久化
 lib/lazygit_launch.luau  # 私有 Git 执行桥与 lazygit 启动环境
-lib/style.luau           # 主题色激活 block 描边 CSS
+lib/style.luau           # Kiku Bar 与 Agent 侧栏样式
 lib/worktree.luau        # Git porcelain 解析、路径和创建参数
 lib/manager.luau         # 本机跨会话 pane 与工作树身份匹配
-lib/removal.luau         # 共用的安全移除审查与路径边界检查
+lib/removal.luau         # 共用的移除审查与路径边界检查
 config.json              # 用户可编辑配置
 README.md                # 安装、使用与开发说明
 tests/                   # SDK 边界逻辑验证、Luau 断言与真实 Tern/Git 集成测试

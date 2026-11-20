@@ -1297,7 +1297,7 @@ processToolIntent = function(cx, intent)
     local pane = tonumber(intent.pane)
     local cwd = intent.cwd
     local tool = intent.tool
-    if tool ~= "omp" and tool ~= "terminal" and tool ~= "lazygit" then return end
+    if tool ~= "omp" and tool ~= "terminal" and tool ~= "lazygit" and tool ~= "nvim" then return end
 
     local host = cx.hosts:current()
     local target = pane and cx.session:pane(pane)
@@ -1341,11 +1341,11 @@ processToolIntent = function(cx, intent)
             cx:toast("error", "无法打开 omp", ok and "Tern 未返回新标签页。" or tostring(newTab))
         end
     else
-        local ok, tools = pcall(require, "./tools")
-        if ok and tools.openObject then
-            tools.openObject(cx, intent)
+        local ok, module = pcall(require, tool == "nvim" and "./nvim" or "./tools")
+        if ok and module.openObject then
+            module.openObject(cx, intent)
         else
-            cx:toast("error", "无法打开工具", "工具启动模块不可用。")
+            cx:toast("error", tool == "nvim" and "无法打开 nvim" or "无法打开工具", "启动模块不可用。")
         end
     end
 end

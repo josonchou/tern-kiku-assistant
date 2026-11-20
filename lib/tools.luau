@@ -4,6 +4,7 @@ local lazygitLaunch = require("./lazygit_launch")
 local M = {}
 local executables
 local configError
+local toolSizes
 local tools = {}
 local byPane = {}
 local pending = {}
@@ -109,7 +110,9 @@ local function displayTool(cx, tool, request)
     end
     -- Both tool kinds use the same floating presentation, so reuse follows the
     -- scratch-terminal path even after a manual dock or move.
-    local ok, err = cx.layout:float(tool.pane, target, "br", { focus = true })
+    local ok, err = cx.layout:float(tool.pane, target, "br", {
+        focus = true, size = toolSizes[tool.kind],
+    })
     if not ok then
         local reason = tostring(err or "无法恢复工具默认布局")
         cx:toast("error", "无法恢复工具默认布局", reason)
@@ -367,7 +370,9 @@ local function create(cx, owner, token, finish, kind, requestedPane, programs)
     -- ID, so creation has nothing to verify and never waits.
     local floated, floatError = false, nil
     local floatCalled, floatResult, floatReason = pcall(function()
-        return cx.layout:float(pane, owner.anchor, "br", { focus = false })
+        return cx.layout:float(pane, owner.anchor, "br", {
+            focus = false, size = toolSizes[kind],
+        })
     end)
     if floatCalled then
         floated, floatError = floatResult, floatReason
@@ -829,6 +834,7 @@ end
 function M.register(config, executableResolver, loadConfigError)
     executables = executableResolver
     configError = loadConfigError
+    toolSizes = { lazygit = config.lazygitSize, terminal = config.terminalSize }
     tern.command({
         id = "open_terminal", title = "Kiku：打开临时终端", group = "Kiku 助手",
         keys = { config.terminalKeybinding }, run = function(cx) open(cx, "terminal") end,

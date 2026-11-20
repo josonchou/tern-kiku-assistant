@@ -11,8 +11,9 @@ local features = require("./lib/features")
 local config, configError = configModule.read()
 local executables = executableModule.new(config.executables)
 if tern.css then
-    tern.css("active-block", styleModule.activeBlock)
     tern.css("kiku-bar", styleModule.kikuBar)
+    -- 独立 sheet：旧版 Tern 若不接受该选择器，也只丢失这一条着色。
+    tern.css("picker-danger", styleModule.pickerDanger)
     -- Agent 侧栏已下线；样式只在开关打开时注册，实现仍保留在 lib/style.luau。
     if features.agentsSidebar then
         tern.css("agent-sidebar", styleModule.agentSidebar)
@@ -42,6 +43,8 @@ local function guarded(cx, flow, fn)
 end
 
 local function pick(cx, flow, opts, callback)
+    -- 插件自己的 picker 使用与清单一致的 sparkle 标识；显式 icon 仍优先。
+    if opts.icon == nil then opts.icon = "sparkle" end
     cx:pick(opts):next(function(item, err, nextCx)
         if not nextCx or active ~= flow then return end
         guarded(nextCx, flow, function()
@@ -53,6 +56,7 @@ local function pick(cx, flow, opts, callback)
 end
 
 local function prompt(cx, flow, opts, callback)
+    if opts.icon == nil then opts.icon = "pen" end
     cx:prompt(opts):next(function(value, err, nextCx)
         if not nextCx or active ~= flow then return end
         guarded(nextCx, flow, function()
@@ -355,7 +359,7 @@ local function reviewRemoval(cx, flow, selected, callback)
             "Git status NUL 输出不完整；拒绝移除。")
         removal.nulRecords(state.ignored, "Git ignored 文件列表")
         removal.nulRecords(state.untracked, "Git untracked 文件列表")
-        removal.requireCompleteFiles(state.untracked, state.ignored, state.indexFlags)
+        removal.requireCompleteFiles(state.untracked, state.ignored, state.indexFlags, true)
         next(currentCx)
     end)
     command("head", function() return state.root end,
@@ -385,7 +389,7 @@ local function reviewRemoval(cx, flow, selected, callback)
         removal.require(refsOutput == "" or refsOutput:sub(-1) == "\n",
             "Detached HEAD 保护refs输出不完整；拒绝移除。")
         for ref in refsOutput:gmatch("[^\r\n]+") do table.insert(state.protected, ref) end
-        removal.requireNoPendingOperation(state.gitDirEntries, state.refs)
+        state.pendingOperations = table.concat(removal.pendingOperations(state.gitDirEntries, state.refs), ", ")
         next(currentCx)
     end)
     step(function(currentCx, next)
@@ -414,7 +418,7 @@ local function reviewRemoval(cx, flow, selected, callback)
     step(function(currentCx)
         local snapshot = removal.snapshot(state.registered, state.listing, state.paneLocations,
             state.head, state.branch, state.status, state.ignored, state.indexFlags, state.refs,
-            state.untracked, state.paneSignature)
+            state.untracked, state.paneSignature, state.pendingOperations)
         callback(currentCx, {
             paneSignature = state.paneSignature,
             snapshot = snapshot,
@@ -422,6 +426,7 @@ local function reviewRemoval(cx, flow, selected, callback)
                 worktree = state.registered, head = state.head, symbolicRef = state.branch,
                 status = state.status, untracked = state.untracked, ignored = state.ignored,
                 indexFlags = state.indexFlags, protectedRefs = state.protected,
+                pendingOperations = state.pendingOperations,
                 snapshot = snapshot, paneSignature = state.paneSignature,
             },
         })
@@ -437,7 +442,98 @@ end
 
 
 
+-- 目录已不存在的失效登记：无法读取目标内容，也无法解析物理路径。
+-- 只验证登记身份、来源仓库、嵌套关系和 refs 快照；清理时不带 --force。
+local function reviewMissingRemoval(cx, flow, selected, callback)
+    local state = { selected = selected }
+    local steps = {}
+    local function step(fn)
+        table.insert(steps, fn)
+    end
+
+    step(function(currentCx, next)
+        removalRun(currentCx, flow, flow.root, { "worktree", "list", "--porcelain", "-z" },
+            function(listCx, result)
+                state.listing = removal.result(result, "Git worktree list")
+                removal.require(state.listing == "" or state.listing:sub(-2) == "\0\0",
+                    "Git worktree 登记 NUL 输出不完整；拒绝移除。")
+                state.rows = git.worktrees(state.listing)
+                state.mainRoot = state.rows[1] and state.rows[1].path
+                for _, row in ipairs(state.rows) do
+                    if row.path == selected.path then state.registered = row end
+                end
+                removal.require(state.registered ~= nil, "目标 worktree 已不再登记；请重新选择。")
+                removal.requireMissingRegistered(state.registered, state.mainRoot)
+                removal.require(type(selected.path) == "string" and selected.path:sub(1, 1) == "/",
+                    "目标 worktree 路径不是本机绝对路径；拒绝移除。")
+                removal.require(not tern.fs.exists(selected.path),
+                    "目标 worktree 目录已重新出现；请重新选择操作。")
+                next(listCx)
+            end)
+    end)
+    step(function(currentCx, next)
+        runGitAt(currentCx, flow, flow.cwd, { "rev-parse", "--show-toplevel" }, function(rootCx, rootResult)
+            state.sourceRoot = git.chomp(removal.result(rootResult, "来源 Git root"))
+            runGitAt(rootCx, flow, flow.cwd, {
+                "rev-parse", "--path-format=absolute", "--git-common-dir",
+            }, function(commonCx, commonResult)
+                state.sourceCommon = git.chomp(removal.result(commonResult, "来源 Git common-dir"))
+                removal.require(state.sourceRoot == flow.root and state.sourceCommon == flow.commonDir,
+                    "来源仓库 root 或 common-dir 已变化；拒绝移除。")
+                next(commonCx)
+            end)
+        end)
+    end)
+    step(function(currentCx, next)
+        removal.requireNoNested(state.registered.path, flow.commonDir, state.rows)
+        local worktreesDir = flow.commonDir .. "/worktrees"
+        local listOk, entries = pcall(tern.fs.list, worktreesDir)
+        removal.require(listOk and type(entries) == "table",
+            "无法读取 Git worktree 管理目录；拒绝移除。")
+        local expected = state.registered.path .. "/.git"
+        local found
+        for _, entry in ipairs(entries) do
+            local adminDir = worktreesDir .. "/" .. entry
+            local readOk, content = pcall(tern.fs.read, adminDir .. "/gitdir", 4096)
+            if readOk and type(content) == "string" and content ~= "" and not content:find("%z")
+                and git.chomp(content) == expected then
+                found = adminDir
+            end
+        end
+        removal.require(found ~= nil, "目标 worktree 私有 Git 登记与路径不符；拒绝移除。")
+        state.gitDir = found
+        state.registered.gitDir = found
+        next(currentCx)
+    end)
+    step(function(currentCx, next)
+        runGitAt(currentCx, flow, flow.root, {
+            "for-each-ref", "--include-root-refs", "--format=%(refname)%00%(objectname)%00%(symref)",
+        }, function(refsCx, result)
+            state.refs = removal.result(result, "Git refs（包含根引用）")
+            removal.validateRefSnapshot(state.refs)
+            next(refsCx)
+        end)
+    end)
+    step(function(currentCx)
+        local snapshot = removal.snapshot(state.registered, state.listing, "",
+            state.registered.head or "", state.registered.branch or "", "", "", "",
+            state.refs or "", "", "")
+        callback(currentCx, { snapshot = snapshot })
+    end)
+    local function runStep(index, currentCx)
+        local currentStep = steps[index]
+        if currentStep then
+            currentStep(currentCx, function(nextCx) runStep(index + 1, nextCx) end)
+        end
+    end
+    runStep(1, cx)
+end
+
 local function requireNormalRemoval(review)
+    if review.risks.pendingOperations ~= "" then
+        error("未完成Git操作；请先保存内容，再手动完成或中止，或选择强制移除明确丢弃。标记："
+            .. review.risks.pendingOperations, 0)
+    end
     removal.requireClean(review.risks.status, review.risks.untracked,
         review.risks.ignored, review.risks.indexFlags)
     removal.requireProtectedDetached(review.risks.worktree, review.risks.protectedRefs)
@@ -449,6 +545,7 @@ local function dangerousRiskItems(review)
     local untrackedRecords = removal.nulRecords(risks.untracked, "Git untracked 文件列表")
     local ignoredRecords = removal.nulRecords(risks.ignored, "Git ignored 文件列表")
     local total = #untrackedRecords + #ignoredRecords
+    if risks.pendingOperations ~= "" then total += 1 end
     local index = 1
     while index <= #statusRecords do
         local record = statusRecords[index]
@@ -473,20 +570,27 @@ local function dangerousRiskItems(review)
     local truncated = total > limit
     local visibleLimit = truncated and limit - 1 or limit
     local items = {}
-    local function add(label)
+    local function add(label, icon)
         if #items < visibleLimit then
-            table.insert(items, { label = label, id = "risk", riskText = label })
+            table.insert(items, { label = label, id = "risk", riskText = label, icon = icon or "warn" })
         end
     end
     if total == 0 then
-        add("未发现可丢弃的本地文件或提交风险")
+        add("未发现可丢弃的本地文件或提交风险", "check")
     else
+        if risks.pendingOperations ~= "" then
+            add("未完成 Git 操作及恢复数据将被丢弃：" .. risks.pendingOperations)
+        end
         index = 1
         while index <= #statusRecords do
             local record = statusRecords[index]
             local code, path = record:sub(1, 2), record:sub(4)
             if code ~= "??" then
-                add("已修改文件（" .. code .. "）：" .. path)
+                if code:find("U", 1, true) or code == "AA" or code == "DD" then
+                    add("未解决冲突（" .. code .. "）：" .. path)
+                else
+                    add("已修改文件（" .. code .. "）：" .. path)
+                end
                 if code:find("R", 1, true) or code:find("C", 1, true) then
                     index += 1
                     add("原始路径：" .. statusRecords[index])
@@ -512,28 +616,32 @@ local function removeWorktree(cx, flow, worktree, dangerous)
         fail(cx, flow, "realpath 不可用；拒绝移除 worktree。")
         return
     end
-    reviewRemoval(cx, flow, worktree, function(reviewCx, before)
-        if not dangerous then requireNormalRemoval(before) end
+    local missing = worktree.prunable == true and not tern.fs.exists(worktree.path)
+    local review = missing and reviewMissingRemoval or reviewRemoval
+    review(cx, flow, worktree, function(reviewCx, before)
+        if not missing and not dangerous then requireNormalRemoval(before) end
         local function removeAfterReview(confirmCx)
             local function finalReview(finalCx)
-                reviewRemoval(finalCx, flow, worktree, function(reviewCx, after)
-                    if not dangerous then requireNormalRemoval(after) end
+                review(finalCx, flow, worktree, function(afterCx, after)
+                    if not missing and not dangerous then requireNormalRemoval(after) end
                     if not removal.sameSnapshot(before.snapshot, after.snapshot) then
-                        fail(reviewCx, flow,
+                        fail(afterCx, flow,
                             "确认期间 worktree、内容、refs 或可见 pane 状态已变化；未移除，请重新检查。")
                         return
                     end
-                    local panesOk, currentPanes = pcall(manager.visiblePanes, reviewCx)
-                    if not panesOk or paneSignature(currentPanes) ~= after.paneSignature then
-                        fail(reviewCx, flow,
-                            "最终复查期间可见 pane 身份或位置已变化；未移除，请重新检查。")
-                        return
+                    if not missing then
+                        local panesOk, currentPanes = pcall(manager.visiblePanes, afterCx)
+                        if not panesOk or paneSignature(currentPanes) ~= after.paneSignature then
+                            fail(afterCx, flow,
+                                "最终复查期间可见 pane 身份或位置已变化；未移除，请重新检查。")
+                            return
+                        end
                     end
                     local args = { "worktree", "remove" }
-                    if dangerous then table.insert(args, "--force") end
+                    if dangerous and not missing then table.insert(args, "--force") end
                     table.insert(args, "--")
                     table.insert(args, worktree.path)
-                    removalRun(reviewCx, flow, flow.root, args, function(doneCx, result)
+                    removalRun(afterCx, flow, flow.root, args, function(doneCx, result)
                         if result.status ~= 0 then
                             finish(flow)
                             doneCx:toast("error", "Kiku：worktree 移除失败",
@@ -561,14 +669,14 @@ local function removeWorktree(cx, flow, worktree, dangerous)
             end
             finalReview(confirmCx)
         end
-        if not dangerous then
-            local function showConfirmation(confirmCx)
+        if missing then
+            local function showMissingConfirmation(confirmCx)
                 pick(confirmCx, flow, {
-                    placeholder = "确认移除 · 分支保留",
+                    placeholder = "确认清理失效登记 · 目录已不存在 · 分支保留",
                     items = {
-                        { label = "取消", id = "cancel" },
-                        { label = "查看完整目标路径…", detail = worktree.path, id = "path" },
-                        { label = "确认无外部使用并移除", id = "confirm" },
+                        { label = "取消", id = "cancel", icon = "x" },
+                        { label = "查看完整目标路径…", detail = worktree.path, id = "path", icon = "eye" },
+                        { label = "确认清理失效登记", id = "confirm", icon = "trash" },
                     },
                 }, function(itemCx, choice)
                     if choice.id == "cancel" then finish(flow); return end
@@ -577,6 +685,34 @@ local function removeWorktree(cx, flow, worktree, dangerous)
                             placeholder = "仅查看完整目标路径；回车返回确认，Esc取消",
                             value = worktree.path,
                             action = "返回确认（仅查看）",
+                            icon = "eye",
+                        }, function(previewCx) showMissingConfirmation(previewCx) end)
+                        return
+                    end
+                    if choice.id == "confirm" then removeAfterReview(itemCx)
+                    else finish(flow) end
+                end)
+            end
+            showMissingConfirmation(reviewCx)
+            return
+        end
+        if not dangerous then
+            local function showConfirmation(confirmCx)
+                pick(confirmCx, flow, {
+                    placeholder = "确认移除 · 分支保留",
+                    items = {
+                        { label = "取消", id = "cancel", icon = "x" },
+                        { label = "查看完整目标路径…", detail = worktree.path, id = "path", icon = "eye" },
+                        { label = "确认无外部使用并移除", id = "confirm", icon = "trash" },
+                    },
+                }, function(itemCx, choice)
+                    if choice.id == "cancel" then finish(flow); return end
+                    if choice.id == "path" then
+                        prompt(itemCx, flow, {
+                            placeholder = "仅查看完整目标路径；回车返回确认，Esc取消",
+                            value = worktree.path,
+                            action = "返回确认（仅查看）",
+                            icon = "eye",
                         }, function(previewCx) showConfirmation(previewCx) end)
                         return
                     end
@@ -590,13 +726,14 @@ local function removeWorktree(cx, flow, worktree, dangerous)
 
         local riskPreview = dangerousRiskItems(before)
         local riskMenuItems = {
-            { label = "取消", id = "cancel" },
+            { label = "取消", id = "cancel", icon = "x" },
         }
         if riskPreview.truncated then
             table.insert(riskMenuItems, {
                 label = "风险清单已截断；未展示项也会被丢弃（共 "
                     .. tostring(riskPreview.total) .. " 项）",
                 id = "notice",
+                icon = "warn",
             })
         end
         for _, item in ipairs(riskPreview.items) do table.insert(riskMenuItems, item) end
@@ -604,15 +741,17 @@ local function removeWorktree(cx, flow, worktree, dangerous)
             label = "查看完整目标路径…",
             detail = worktree.path,
             id = "path_preview",
+            icon = "eye",
         })
         table.insert(riskMenuItems, {
             label = "继续：输入完整目标路径",
             id = "enter_path",
+            icon = "pen",
         })
 
         local function showRiskPreview(previewCx)
             pick(previewCx, flow, {
-                placeholder = "危险移除将丢弃目标内全部本地内容，包括未展示风险",
+                placeholder = "强制移除将丢弃全部本地内容、冲突及未完成 Git 操作的恢复数据",
                 items = riskMenuItems,
             }, function(itemCx, choice)
                 if choice.id == "cancel" then finish(flow); return end
@@ -622,6 +761,7 @@ local function removeWorktree(cx, flow, worktree, dangerous)
                         placeholder = "只读风险项展示；编辑不会授权，回车返回预览，Esc取消",
                         value = choice.riskText,
                         action = "返回风险预览",
+                        icon = "warn",
                     }, function(returnCx) showRiskPreview(returnCx) end)
                     return
                 end
@@ -630,6 +770,7 @@ local function removeWorktree(cx, flow, worktree, dangerous)
                         placeholder = "只读路径预览；返回后仍需输入完整路径确认",
                         value = worktree.path,
                         action = "返回风险预览",
+                        icon = "eye",
                     }, function(returnCx) showRiskPreview(returnCx) end)
                     return
                 end
@@ -642,13 +783,14 @@ local function removeWorktree(cx, flow, worktree, dangerous)
                         placeholder = "重新输入完整目标路径；Esc取消",
                         value = "",
                         action = "确认完整路径",
+                        icon = "folder",
                     }, function(typedCx, typedPath)
                         if typedPath ~= worktree.path then
                             pick(typedCx, flow, {
                                 placeholder = "输入路径与目标不符",
                                 items = {
-                                    { label = "取消", id = "cancel" },
-                                    { label = "重新输入完整路径", id = "retry" },
+                                    { label = "取消", id = "cancel", icon = "x" },
+                                    { label = "重新输入完整路径", id = "retry", icon = "pen" },
                                 },
                             }, function(retryCx, correction)
                                 if correction.id == "retry" then enterPath(retryCx)
@@ -659,8 +801,8 @@ local function removeWorktree(cx, flow, worktree, dangerous)
                         pick(typedCx, flow, {
                             placeholder = "确认无外部环境仍在使用目标",
                             items = {
-                                { label = "取消", id = "cancel" },
-                                { label = "确认无外部使用并危险移除", id = "confirm" },
+                                { label = "取消", id = "cancel", icon = "x" },
+                                { label = "确认无外部使用并强制移除", id = "confirm", icon = "shield-alert" },
                             },
                         }, function(externalCx, confirmation)
                             if confirmation.id == "confirm" then
@@ -698,10 +840,14 @@ end
 local function recover(cx, flow, message)
     cx:toast("error", "Kiku：请调整后重试", message)
     local items = {
-        { label = "修改目标目录…", detail = flow.path or "", id = "path" },
-        { label = flow.mode == "local" and "重新选择分支…" or "修改名称…", detail = flow.name or "", id = "name" },
-        { label = "重新选择创建方式…", id = "mode" },
-        { label = "取消", id = "cancel" },
+        { label = "修改目标目录…", detail = flow.path or "", id = "path", icon = "folder" },
+        {
+            label = flow.mode == "local" and "重新选择分支…" or "修改名称…",
+            detail = flow.name or "", id = "name",
+            icon = flow.mode == "local" and "branch" or "pen",
+        },
+        { label = "重新选择创建方式…", id = "mode", icon = "list" },
+        { label = "取消", id = "cancel", icon = "x" },
     }
     pick(cx, flow, { placeholder = "创建未完成 · 已保留输入", items = items }, function(nextCx, item)
         if item.id == "path" then promptPath(nextCx, flow, flow.path or "")
@@ -731,6 +877,13 @@ local function worktreeTitle(worktree, flow)
         return name .. " (detached)"
     end
     return worktree.path:match("([^/]+)$")
+end
+
+local function worktreeIcon(worktree)
+    if worktree.bare then return "box" end
+    if worktree.branch then return "branch" end
+    if worktree.detached then return "commit" end
+    return "folder"
 end
 
 local function focusWorktree(cx, flow, worktree, candidate)
@@ -842,8 +995,8 @@ local function choosePlacement(cx, flow, callback)
     pick(cx, flow, {
         placeholder = "选择工作树打开位置",
         items = {
-            { label = "新标签页（默认）", id = "new" },
-            { label = "当前标签页（右侧新增 pane）", id = "current" },
+            { label = "新标签页（默认）", id = "new", icon = "tabs-h" },
+            { label = "当前标签页（右侧新增 pane）", id = "current", icon = "columns" },
         },
     }, function(nextCx, item)
         flow.placement = item.id
@@ -954,11 +1107,12 @@ local function chooseBinding(cx, flow, worktree, candidates)
             if not snapshot then fail(snapshotCx, flow, snapshotError); return end
             local function showConfirmation(confirmCx)
                 local items = {
-                    { label = "取消", id = "cancel" },
+                    { label = "取消", id = "cancel", icon = "x" },
                     {
                         label = "确认关闭 · session " .. tostring(snapshot.session)
                             .. " · tab " .. tostring(snapshot.tab),
                         id = "confirm",
+                        icon = "x-circle",
                     },
                 }
                 for _, pane in ipairs(snapshot.panes) do
@@ -969,6 +1123,7 @@ local function chooseBinding(cx, flow, worktree, candidates)
                         detail = pane.path or pane.cwd or "位置未知",
                         id = "pane",
                         pane = pane,
+                        icon = "eye",
                     })
                 end
                 pick(confirmCx, flow, {
@@ -990,6 +1145,7 @@ local function chooseBinding(cx, flow, worktree, candidates)
                             placeholder = "仅查看；回车返回确认，Esc取消关闭",
                             value = information,
                             action = "返回确认（仅查看）",
+                            icon = "eye",
                         }, function(previewCx) showConfirmation(previewCx) end)
                         return
                     end
@@ -1031,7 +1187,7 @@ local function chooseBinding(cx, flow, worktree, candidates)
         for _, candidate in ipairs(candidates) do
             table.insert(items, { label = tostring(candidate.sessionName or candidate.sessionId) .. " / "
                 .. (candidate.tabName or "标签页") .. " · tab " .. tostring(candidate.tab),
-                detail = candidate.cwd, candidate = candidate })
+                detail = candidate.cwd, candidate = candidate, icon = "tabs-h" })
         end
         pick(cx, flow, { placeholder = "选择要操作的目标标签页 · " .. worktree.path, items = items },
             function(pickCx, item) choose(item.candidate, pickCx) end)
@@ -1195,6 +1351,7 @@ promptPath = function(cx, flow, initial)
     prompt(cx, flow, {
         placeholder = "新 worktree 路径 · 相对来源工作树根目录", value = initial,
         action = "创建并打开",
+        icon = "folder",
     }, function(nextCx, value)
         flow.path = value
         create(nextCx, flow, value)
@@ -1207,13 +1364,14 @@ chooseLocation = function(cx, flow)
             defaultPath = config.defaultPath,
             worktreesPath = config.worktreesPath,
             home = tern.getenv("HOME"),
+            exists = function(path) return tern.fs.exists(path) end,
         })
         if not targets then fail(nextCx, flow, err); return end
         local items = {}
         for _, target in ipairs(targets) do
-            table.insert(items, { label = target, path = target })
+            table.insert(items, { label = target, path = target, icon = "folder" })
         end
-        table.insert(items, { label = "其他目录…", id = "other" })
+        table.insert(items, { label = "其他目录…", id = "other", icon = "folder-plus" })
         local description = flow.baseLabel or flow.base
         pick(nextCx, flow, {
             placeholder = "选择 worktree 目录 · " .. description,
@@ -1252,10 +1410,13 @@ chooseBranch = function(cx, flow)
             local items = {}
             for _, branch in ipairs(flow.branches) do
                 if not occupied[branch.ref] then
+                    local icon = "branch"
+                    if branch.remote then icon = "globe" end
                     table.insert(items, {
                         label = branch.name, group = branch.remote and "远程跟踪分支" or "本地分支",
                         detail = branch.remote and "创建本地跟踪分支" or "检出已有分支",
                         branch = branch,
+                        icon = icon,
                     })
                 end
             end
@@ -1282,12 +1443,17 @@ end
 chooseBase = function(cx, flow)
     readBranches(cx, flow, function(nextCx)
         local items = {
-            { label = "当前 HEAD", detail = flow.sourceBranch .. " @ " .. flow.head:sub(1, 8), id = "head" },
+            {
+                label = "当前 HEAD", detail = flow.sourceBranch .. " @ " .. flow.head:sub(1, 8),
+                id = "head", icon = "commit",
+            },
         }
         for _, branch in ipairs(flow.branches) do
+            local icon = "branch"
+            if branch.remote then icon = "globe" end
             table.insert(items, {
                 label = branch.name, group = branch.remote and "远程跟踪分支" or "本地分支",
-                detail = "仅作为创建起点 · " .. branch.ref, branch = branch,
+                detail = "仅作为创建起点 · " .. branch.ref, branch = branch, icon = icon,
             })
         end
         pick(nextCx, flow, { placeholder = "选择创建基准 · 输入筛选", items = items }, function(pickCx, item)
@@ -1315,9 +1481,18 @@ chooseMode = function(cx, flow)
     pick(cx, flow, {
         placeholder = "新建 worktree · " .. flow.sourceBranch,
         items = {
-            { label = "新分支 + worktree", detail = "选择 HEAD / 本地 / 远程分支作为起点", id = "new" },
-            { label = "已有分支 + worktree", detail = "本地 / 远程跟踪分支", id = "local" },
-            { label = "Detached worktree", detail = "选择创建起点，不创建分支", id = "detached" },
+            {
+                label = "新分支 + worktree", detail = "选择 HEAD / 本地 / 远程分支作为起点",
+                id = "new", icon = "plus",
+            },
+            {
+                label = "已有分支 + worktree", detail = "本地 / 远程跟踪分支",
+                id = "local", icon = "branch",
+            },
+            {
+                label = "Detached worktree", detail = "选择创建起点，不创建分支",
+                id = "detached", icon = "commit",
+            },
         },
     }, function(nextCx, item)
         flow.mode, flow.path, flow.base, flow.baseLabel = item.id, nil, nil, nil
@@ -1414,6 +1589,7 @@ manage = function(cx, programs)
                                 label = manager.worktreeLabel(worktree),
                                 detail = detail,
                                 worktree = worktree,
+                                icon = worktreeIcon(worktree),
                             })
                         end
                         if #items == 0 then
@@ -1426,12 +1602,22 @@ manage = function(cx, programs)
                         }, function(selectCx, item)
                             flow.selectedWorktree = item.worktree
                             local actions = {
-                                { label = "打开／切换", id = "open" },
-                                { label = "关闭工作环境", id = "close" },
+                                { label = "打开／切换", id = "open", icon = "open" },
+                                { label = "关闭工作环境", id = "close", icon = "x" },
                             }
                             if flow.programs.paths.realpath then
-                                table.insert(actions, { label = "正常移除 worktree", id = "remove" })
-                                table.insert(actions, { label = "危险移除 worktree", id = "dangerous_remove" })
+                                -- picker-danger 按第 4 项给强制移除着色；保持它最后一项。
+                                if item.worktree.prunable and not tern.fs.exists(item.worktree.path) then
+                                    table.insert(actions, { label = "清理失效登记", id = "remove", icon = "trash" })
+                                else
+                                    table.insert(actions, {
+                                        label = "移除", id = "remove", icon = "trash",
+                                    })
+                                    table.insert(actions, {
+                                        label = "强制移除", id = "dangerous_remove",
+                                        icon = "shield-alert",
+                                    })
+                                end
                             end
                             pick(selectCx, flow, {
                                 placeholder = "选择操作 · " .. item.worktree.path,
@@ -1524,6 +1710,7 @@ tern.command({
     run = function(cx) startWithGit(cx, { "git", "realpath" }, manage) end,
 })
 toolsModule.register(config, executables, configError)
+require("./lib/nvim").register(config, executables, configError)
 require("./lib/bar").register(config, configError)
 -- Agent 侧栏已下线：命令、事件与定时器都不注册，实现保留在 lib/agents.luau。
 if features.agentsSidebar then

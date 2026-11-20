@@ -4,6 +4,7 @@ local state = {
     commands = {}, events = {}, panes = {}, tabs = {}, layouts = {}, focus = 1,
     runCallbacks = {}, samples = 0, nextPane = 30, nextPid = 100, nextToken = 0,
     processByPid = {}, processCallbacks = {}, pickChoices = {}, identityFiles = {}, timers = {},
+    kv = {},
     deferProcess = false, currentSession = 9,
     processInvalid = false, splitMode = nil, shellProgram = "/bin/zsh", css = {},
     isGitRepo = true, repoChecks = 0,
@@ -106,7 +107,7 @@ local function processResult(argv)
     if argv[1] == "/usr/bin/od" then
         state.nextToken += 1
         stdout = string.format("%032x", state.nextToken)
-    elseif argv[2] == "-l" and argv[3] == "-c" and tostring(argv[4]):find("KIKU_LOGIN_PATH:", 1, true) then
+    elseif argv[2] == "-ilc" and tostring(argv[3]):find("KIKU_LOGIN_PATH:", 1, true) then
         state.loginProbes += 1
         stdout = "KIKU_LOGIN_PATH:" .. (state.loginPath or state.env.PATH) .. "\n"
     elseif argument("--is-inside-work-tree") then
@@ -132,6 +133,10 @@ local tern = {
         return timer
     end,
     json = { encode = function(value) return value end, decode = function(value) return value end },
+    kv = {
+        get = function(key) return state.kv[key] end,
+        set = function(key, value) state.kv[key] = value end,
+    },
     fs = {
         mkdir = function(path) state.directories[path] = true end,
         write = function(path, value) state.identityFiles[path] = value end,

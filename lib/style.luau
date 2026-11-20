@@ -1,42 +1,4 @@
--- 父级 .tn-pane::after 强描边无法仅用插件 CSS 按 pane 身份排除：pane
--- 没有身份属性、不支持 :has，且 CSS 没有祖先选择器；故保留强外框，
--- 仅在侧栏内部提供弱焦点标记。
--- Only active, unzoomed panes get a custom outline; every other state keeps
--- the host's styling. The accent token follows the current light or dark theme.
 local M = {}
-
-M.activeBlock = [[
-.tn-stage .tn-pane.on.multi:not(.headed):not(.zoomed) .tn-body::before,
-.tn-stage .tn-pane.on.headed.multi:not(.zoomed) .tn-head::before {
-    display: none;
-}
-.tn-stage .tn-pane.on:not(.pip):not(.zoomed)::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 80;
-    border-radius: 12px;
-    pointer-events: none;
-    box-shadow:
-        inset 0 0 0 2px rgb(from var(--accent) r g b/78%),
-        inset 0 0 18px -7px rgb(from var(--accent) r g b/55%);
-}
-html.lay-float .tn-stage .tn-pane.on:not(.pip):not(.zoomed)::after,
-html.lay-studio .tn-stage .tn-pane.on:not(.pip):not(.zoomed)::after {
-    inset: 4px;
-}
-.tn-stage .tn-pane.pip.on:not(.zoomed)::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 80;
-    border-radius: inherit;
-    pointer-events: none;
-    box-shadow:
-        inset 0 0 0 2px rgb(from var(--accent) r g b/78%),
-        inset 0 1px 0 var(--glass-hi);
-}
-]]
 
 M.kikuBar = [[
 #pick .tn-pk[aria-label^="Kiku Bar: "] {
@@ -451,6 +413,14 @@ M.agentSidebar = [[
 .sf-row[data-role="kiku.control"]:hover {
     background-color: var(--l1);
     color: var(--t1);
+}
+]]
+
+-- 原生 picker 没有逐项颜色字段；管理动作列表的“强制移除”固定为第 4 项，
+-- 因此只在该 picker（placeholder 前缀）内给这一行使用主题危险色。
+M.pickerDanger = [[
+#pick .tn-pk[aria-label^="选择操作 · "] .ck-item:nth-child(4) .ck-label {
+    color: var(--bad);
 }
 ]]
 

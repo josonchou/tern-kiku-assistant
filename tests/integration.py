@@ -474,7 +474,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         # Wait for validation to return a new prompt, retaining the rejected input.
         wait_for(lambda s: s["picker"] and s["picker"]["query"] == "../bad", "invalid name retained")
         name("feature/login test")
-        target = HOME_DIR / ".tern-kiku" / "worktrees" / REPO.name / "feature" / "login-test"
+        target = HOME_DIR / ".tern-kiku" / "worktrees" / (REPO.name + "-feature-login-test")
         assert picker()["selected"] == str(target), picker()
         ctl("shot location-picker")
         ctl("picker enter")
@@ -501,6 +501,26 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         created(child, "child")
         assert git("rev-parse", "HEAD", cwd=child) == child_head != original_head
         record("linked worktree source HEAD and parent candidates")
+
+        # An occupied automatic candidate advances to the next free suffix and
+        # the picker shows the path that creation will actually use.
+        begin()
+        name("suffix-probe")
+        suffix_base = Path(picker()["selected"])
+        assert suffix_base.name == f"{REPO.name}-suffix-probe", suffix_base
+        suffix_base.mkdir(parents=True)
+        (suffix_base / "keep.txt").write_text("keep me")
+        ctl("picker esc")
+        wait_for(lambda s: not s["picker"], "suffix setup cancel")
+        begin()
+        name("suffix-probe")
+        suffix_path = Path(picker()["selected"])
+        assert suffix_path == suffix_base.parent / (suffix_base.name + "-2"), picker()
+        ctl("picker enter")
+        choose_new_tab_placement()
+        created(suffix_path, "suffix-probe")
+        assert (suffix_base / "keep.txt").read_text() == "keep me"
+        record("occupied automatic candidate advances to -2 in the picker")
 
         before = git("worktree", "list", "--porcelain")
         ctl("plugins run plugin.kiku.create_worktree")
@@ -694,7 +714,7 @@ def main(dependencies_only=False, tools_only=False, restart_only=False,
         ctl("plugins fixtures")
         begin()
         name("configured-worktrees")
-        configured_central = HOME_DIR / "trees" / REPO.name / "configured-worktrees"
+        configured_central = HOME_DIR / "trees" / (REPO.name + "-configured-worktrees")
         assert picker()["selected"] == str(configured_central), picker()
         ctl("picker enter")
         choose_new_tab_placement()

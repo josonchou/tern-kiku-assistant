@@ -1385,3 +1385,139 @@ lazygit 的真实 `--version` 探测也会调用 Git，不能把第一条 Git �
 原生探针在真实 Git 仓库中创建 linked worktree，经私有 Tern GUI 打开 Kiku Bar 并读取原生 picker 树；`cx.git:repo` 对 linked worktree 返回其自身 root，项目名由 `<main>/.git/worktrees/<name>` 解析为主工作树目录名。证据：`/private/tmp/kiku-project-native-nru8axho/project-name-report.json`。
 
 未验证：远程窗格与 bare 仓库按范围省略项目名，仅由代码级测试覆盖；未新增 Git 子进程，解析复用既有 `cx.git:repo` 回调与同步 `tern.fs`，300 ms 打开上限未改变。一次性探针脚本已清理，私有 GUI／daemon 与控制目录已由夹具关闭。
+
+## 移除激活 pane 自定义描边（2026-11-04）
+
+用户要求去掉插件给激活 panel 绘制的自定义边框，改用 Tern 原生样式。已删除 `lib/style.luau` 的 `M.activeBlock` 与 `window.luau` 中的 `tern.css("active-block", …)` 注册；tiled／PiP 的 2px `--accent` 圆角描边、内发光、float／studio 的 4px 内边距对齐以及隐藏原生顶部渐变线的规则一并移除。
+
+在 Tern `0.9.10 (2ad447b)` 的私有 GUI 上验证：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `tern ctl css`（插件加载后） | 仅新增 `plugin:local:kiku:kiku-bar`；无 `plugin:local:kiku:active-block`，`active_block_present` 为 false |
+| 同实例丢弃唯一插件 sheet 前后截图 | 2996×3300 截图整图像素差为 0，pane 四边 16px 区域像素差为 0 |
+| 同状态连拍基线 | 2996×3286 与 2996×3300 各连拍两张，整图差异均为 0；窗口在首次截图后高度从 1643 变为 1650 CSS px，只取同尺寸截图比较 |
+| `python3 tests/code_validation.py --luau …` | exit 0，51 场景通过 |
+| `python3 tests/bar_validation.py --luau …` | 104 checks 通过 |
+| `python3 tests/agents_validation.py --luau …` | 133 checks 通过 |
+| `luau-analyze lib/style.luau window.luau` | 通过；仅保留 `tool_identity.luau`、`bar.luau` 与 `window.luau:768` 的既有告警 |
+
+证据：`/private/tmp/kiku-outline-removal-26pdp0x5/probe-report.json`（插件 sheet 列表与激活 pane dump）、`/private/tmp/kiku-outline-noise-dtr_zpsr/noise-report.json` 及两目录 `instance/target/shots/tern/live/` 下的截图与布局 JSON。
+
+边界：插件已不含任何 pane 级 CSS 规则，因此未在 PiP、zoom、float／studio 状态逐一截图；未验证 Linux 或其他 Tern 版本。私有 GUI／daemon 已由夹具关闭并恢复原前台应用；未主动重载日常窗口、修改全局配置、提交、推送或切换主分支。
+
+## worktree 默认目录扁平命名（2026-11-04）
+
+在 Tern `0.9.12 (e498b49)` 上验证。默认目录改为 `<worktreesPath>/<项目名>-<扁平名称>`；其他自动候选只拼 `<扁平名称>`；分支名中的 `/` 在目录名里转为 `-`；自动候选撞名追加 `-2` 起序号；超过 240 字节按 UTF-8 边界截断并追加 8 位稳定哈希。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/integration.py` | exit 0，85 项 PASS；含 `Luau Git and worktree manager helpers in native runtime`、`shortcut, invalid-name retry, nested name, centralized default…`、`linked worktree source HEAD and parent candidates`、`occupied automatic candidate advances to -2 in the picker`、`worktreesPath config replaces the centralized default directory` |
+| 实际创建目录（headless Tern） | `home/.tern-kiku/worktrees/项目 with spaces-feature-login-test`（分支 `feature/login test` 扁平为 `feature-login-test`）；同级 `home/.tern-kiku/worktrees/child` 为兄弟候选，不带项目前缀；`home/trees/项目 with spaces-configured-worktrees` 使用配置的 `worktreesPath`；预先占用 `项目 with spaces-suffix-probe` 后，创建实际落在 `项目 with spaces-suffix-probe-2`，原目录 `keep.txt` 保留 |
+| `python3 tests/integration.py --worktree-native` | 12 项原生 PASS；私有 GUI 实际创建 `项目 with spaces-native-default-new-tab` 与 `项目 with spaces-native-create-current`，均为单层 `<项目名>-<名称>` |
+| `python3 tests/code_validation.py --luau …` | exit 0，51 场景通过 |
+| `luau-analyze lib/worktree.luau window.luau` | 通过，无新增告警 |
+| 目标断言 | 扁平化、兄弟候选无前缀、项目名取主工作树、bare 去 `.git`、`-2` 递增、240 字节截断稳定性和 UTF-8 边界均由 `tests/helpers.luau` 覆盖 |
+
+证据：`/private/var/folders/wh/t3q86s6918nfqd3r15m8_f6w0000gq/T/tern-kiku-test-6z3xqrpu/`（85 项与创建目录）、`…/tern-kiku-test-j0veil9w/worktree-native-report.json`（12 项原生）及同目录 `worktrees/`。
+
+边界：手动“其他目录”撞名仍按既有逻辑报错，不静默改名；未迁移任何旧工作树；未验证 Linux、Windows 或超长项目名与分支名的真实文件系统边界。私有 GUI／daemon 已由夹具关闭；未主动重载日常窗口、修改全局配置、提交、推送或切换主分支。
+
+## 失效登记清理与移除动作改名（2026-11-11）
+
+用户报告“删除 worktree 时，如果 worktree 关联的目录不存在了，会删除失败”。此前移除入口以“登记已失效”一律拒绝。现在：
+
+- 管理动作对 `prunable` 且目标路径不存在的登记显示 **清理失效登记**；审查只校验注册行、来源仓库、嵌套关系与 refs 快照，确认后执行一次 `git worktree remove -- <path>`（不带 `--force`），只删除 Git 登记、保留分支，不删除任何文件或目录。
+- 用户可见动作改名为 **移除** 与 **强制移除**；确认文案同步。**强制移除** 的文字使用主题危险色 `--bad`；独立 `plugin:local:kiku:picker-danger` sheet 以 picker placeholder 前缀和第 4 项定位。
+- 主工作树、锁定、bare、目录仍存在、来源／嵌套／refs 无法确认时继续拒绝；不自动清理其他失效登记。
+
+在 Tern `0.9.16 (41a10a5)` 上验证：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/integration.py` | 85 项 PASS；含 `confirmed cleanup removes only the missing checkout registration and keeps its branch`（目录被删除）与 `cleanup removes only a moved checkout registration, preserving files and branches`（目录被移走）；改名后的 `移除`／`强制移除` 也出现在未完成 Git 操作拒绝场景 |
+| `python3 tests/integration.py --worktree-native` | 12 项原生 PASS |
+| `python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` | exit 0，51 场景通过 |
+| `python3 tests/bar_validation.py --luau …` | 104 checks 通过 |
+| `python3 tests/agents_validation.py --luau …` | 133 checks 通过 |
+| `luau-analyze window.luau lib/removal.luau tests/helpers.luau` | 通过；仅保留既有 lint 告警 |
+| 私有原生实例（`tern serve --control`） | `plugin:local:kiku:picker-danger` 已注册；动作列表第 4 项 `强制移除` 的计算颜色为 `rgb(170, 85, 85)`（light 主题 `--bad`），选中该项时保持不变；worktree 列表与创建模式 picker 的 label 颜色未变化 |
+
+证据：`/private/var/folders/wh/t3q86s6918nfqd3r15m8_f6w0000gq/T/tern-kiku-test-jcpgrqrf/report.json`（85 项）、`…/tern-kiku-test-8v36fgte/`（12 项原生）、`…/T/kiku-color-x3xvzlzs/`（原生 picker 颜色探针）。
+
+边界：着色依赖动作顺序（强制移除固定为第 4 项），动作增删需同步 `picker-danger`；Tern 0.9.16 已支持该选择器，旧版若不接受只丢失这条着色。未验证 Linux 或其他 Tern 版本；未提交、推送或切换分支。
+
+## 插件清单图标（2026-11-11）
+
+`plugin.toml` 增加顶层 `icon = "sparkle"`。Tern 0.9.16 的清单已支持该字段（缺省或未知名字回退 `puzzle`，不报错）；`sparkle` 是 Tern 自带的助手／灵动图标，贴合 Kiku 助手的克制优雅气质。验证：隔离 `TERN_CONFIG_DIR` 下通过 `kiku.path` 链接本仓库，`tern plugin list --json` 返回 `"icon": "sparkle"`、`"status": "ready"`、`"problems": []`。
+
+边界：未截图验证 Preferences／插件列表中的实际渲染；未验证 Linux 或更早 Tern 版本（更早版本把未知顶层字段视为清单错误，需确认宿主版本支持后再升级插件）。未提交、推送或切换分支。
+
+### picker 图标（同日补充）
+
+`plugin.toml` 的 `icon` 只进入宿主 catalog，不改变插件 `cx:pick` 的默认图标（隔离实例首次截图仍显示旧的 worktree 图标）。因此 window 的 `pick`/`prompt` helper 以 `sparkle`／`pen` 作为头部与未指定项的兜底，每个操作行再按语义单独设置：
+
+- 创建：新分支 `plus`、已有分支 `branch`、Detached `commit`；目录候选 `folder`、其他目录 `folder-plus`；本地/远程分支 `branch`／`globe`；HEAD `commit`。
+- 管理：打开／切换 `open`、关闭工作环境 `x`、移除 `trash`、强制移除 `shield-alert`、清理失效登记 `trash`；worktree 列表按 `branch`／`commit`／`box`／`folder` 区分。
+- 确认与预览：取消 `x`、查看 `eye`、确认关闭 `x-circle`、确认移除 `trash`、强制确认 `shield-alert`、路径输入 `folder`、风险项 `warn`、未发现风险 `check`。
+- 位置：新标签页 `tabs-h`、当前标签页 `columns`。
+
+原生截图证据：创建模式 picker 显示 `plus`／`branch`／`commit`（`…/T/kiku-icons-ejckpvdj/shots/serve/kiku-create-icons.png`）；管理动作 picker 显示 `open`／`x`／`trash`／`shield-alert`，强制移除文字为危险色（`…/T/kiku-icons-ejckpvdj/shots/serve/kiku-action-icons.png`）。
+
+回归：`python3 tests/integration.py` 85 项 PASS（`…/T/tern-kiku-test-uo_svyeq/report.json`）；`python3 tests/integration.py --worktree-native` 12 项 PASS（`…/T/tern-kiku-test-_o4wc52n/worktree-native-report.json`）。
+
+## lazygit 继承交互登录 PATH（2026-11-11）
+
+用户报告打开 lazygit 后环境变量缺失，lazygit 的外部合并工具找不到 nvim。根因：lazygit 由 `Launch.command` 启动；旧实现只在 git／lazygit 无法从进程 `PATH` 解析时才读取登录 `PATH`，且使用非交互 `$SHELL -l -c`，`.zshrc` 追加的目录不会进入 lazygit 的 `PATH`。
+
+修复：`executables` 每次依赖检查都读取**交互登录 shell** 的 `PATH`（`$SHELL -ilc`，fish 使用 `string join : $PATH`），即使工具已解析也并入 `pathEnv`（交互 `PATH` 在前 + 进程 `PATH`）；lazygit 启动命令保持 `env PATH=<bridge>:<pathEnv> lazygit`，bridge 仍前置。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `zsh -lc` / `zsh -ilc` 对比 | 交互登录路径额外包含 `/Users/joson/.cmux/bin`、`~/.bun/bin`、Android SDK 等 `.zshrc` 路径 |
+| 真实 lazygit 进程（`ps eww`） | `PATH=/tmp/tern-kiku-git-…:/Users/joson/.local/bin:/Users/joson/.cmux/bin:…`、`EDITOR=nvim`、`SHELL=/bin/zsh`；bridge 前置且交互路径存在 |
+| `python3 tests/code_validation.py --luau …` | exit 0；新增 `lazygit_gets_login_path_when_resolved`（7 checks），52 场景通过 |
+| `python3 tests/integration.py` | 85 项 PASS（`…/tern-kiku-test-l9uguft0/report.json`） |
+| `python3 tests/integration.py --worktree-native` | 12 项 PASS（`…/tern-kiku-test-uqrn89f0/worktree-native-report.json`） |
+
+证据：`…/T/kiku-lazyenv-v1lyrpq6/`。
+
+边界：不改 `.zshrc`、不自动安装程序；交互 shell 超时（3s）或不可用时退回进程 `PATH`；未验证 fish／Linux 实际环境。
+
+## nvim block（2026-11-11）
+
+用户要求基于当前目录打开 nvim，形式为标签页内的 tiled 编辑窗格，而不是工具浮窗。Tern 0.9.16 无 nvim block kind，实现为 `Launch.command` 启动 nvim 的 terminal-surface pane。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `python3 tests/code_validation.py --luau /opt/homebrew/bin/luau` | exit 0，58 场景通过；新增 6 个 nvim 场景（tiled 打开与 tab+cwd 复用、重载后复用与失效记录清理、pane_closed 清理与 window_start 剪枝、依赖缺失、对象变化拒绝、cwd 未知不猜测） |
+| `python3 tests/integration.py` | 85 项 PASS（`…/tern-kiku-test-wbtkoj90/report.json`） |
+| `python3 tests/agents_validation.py --luau /opt/homebrew/bin/luau` | 134 checks；侧栏动作列表包含“打开 nvim” |
+| 真实 Tern 0.9.16（私有 serve + fixtures） | 右侧分屏创建 pane 6（kind=agent），焦点移到该 pane；再次执行命令复用 pane 6，不新建（`…/T/kiku-nvim2-zm4pqal1/report.json`） |
+| 原生命令退出 | 独立探针 `exec /bin/sleep 0.4`：约 0.5s 后 Tern 自动关闭该 pane，无需插件介入（证据 `…/T/kiku-exit-eo_ikz7c/`） |
+| 启动目录 | 用户 nvim 配置在无参数启动时执行 `nvim_set_current_dir(~/Workspace)`；插件传入目录参数后，真实 nvim 进程 cwd 与 `argv(0)` 均为来源 pane 的 repo 目录（`…/T/kiku-nvimcwd3-sg0dhumu` 探针输出） |
+| nvim `:q` 后 | Tern 在 173 ms 内原生关闭 pane 6；插件通过 `pane_closed` 清理记录，`kv.json` 的 `nvim.panes` 清空。全程无插件 timer |
+| 截图 | `…/T/kiku-nvim-f92z1tmx/shots/serve/kiku-nvim-opened.png` 显示左侧 shell 分屏、右侧 LazyVim 首页 |
+
+证据目录 `…/T/kiku-nvim-f92z1tmx/`（report.json、serve.log、截图）。
+
+实现事实：`Launch.command` 启动的 pane 在 `PaneInfo.program` 中报告 `exec`，不是 `nvim`，因此记录校验使用 pane ID + terminal/agent kind + 启动目录。Tern 原生在命令退出后关闭该 pane，插件不注册 timer、不轮询、不主动关闭；`pane_closed` 立即清理记录。
+
+## 强制移除冲突与未完成 Git 操作（2026-11-13）
+
+用户明确要求强制入口可以删除卡在 cherry-pick 冲突中的工作树。共享审查现在识别 `M` 索引项及其非零 stage，并收集目标 private Git 目录与根引用中的操作标记；普通移除继续拒绝，强制入口先披露冲突及将丢弃的操作恢复数据，再沿用完整路径输入、外部使用确认和最终快照复查。操作标记也纳入确认基线，不自动 abort／continue。
+
+在 macOS arm64、Tern `0.9.18 (6f1fa0f)`、Git `2.54.0 (Apple Git-157)` 上验证：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/integration.py` | exit 0，87 项 PASS；包含既有创建、管理、普通／强制移除保护及新增操作恢复数据场景 |
+| 真实 detached cherry-pick `DU` 冲突 | 普通移除拒绝；强制风险页展示 `CHERRY_PICK_HEAD`、冲突文件及无保护 Detached 提交；取消保留文件、索引、refs 和恢复状态；完整授权后仅删除目标目录及 private Git 登记，保留分支和其他工作树 |
+| 文件状态干净但仍有 merge／autostash | 普通移除拒绝；强制预览披露 `MERGE_AUTOSTASH`；取消保留恢复指针，完整授权后允许丢弃该 private Git 状态，其他工作树的进行中操作保持不变 |
+| 最终确认期间新增 pending autostash | 普通及强制入口均停止；保留新状态及其恢复指针，不自动重试 |
+| 原生风险页截图 | 已查看 `dangerous-removal-cherry-pick-conflict.png` 与 `dangerous-removal-pending-autostash.png`；恢复数据风险位于文件风险之前，默认选择取消，冲突单独标注 |
+| `luau-analyze lib/removal.luau window.luau` | exit 0；另有未修改位置的 lint 告警：`lib/tool_identity.luau:100`、`lib/bar.luau:95`、`window.luau:922` |
+
+证据：`/private/var/folders/wh/t3q86s6918nfqd3r15m8_f6w0000gq/T/tern-kiku-test-lmacgt9g/report.json`；截图位于同目录 `shots/serve/`。
+
+边界：新增真实场景覆盖 cherry-pick 冲突与 merge／autostash；rebase、revert、sequencer 和 bisect 复用相同标记审查，但未逐一实机执行。未验证 Linux。隔离实例已由夹具关闭；未重载日常窗口、删除用户实际工作树、提交、推送或切换分支。

@@ -38,13 +38,25 @@ local function validateAgents(value)
     return merged
 end
 
+local function validateSize(value, key)
+    assert(type(value) == "table" and value ~= tern.json.null and #value == 2,
+        key .. " 必须是 [宽度比例, 高度比例]")
+    for _, ratio in ipairs(value) do
+        assert(type(ratio) == "number" and ratio > 0 and ratio <= 1,
+            key .. " 的比例必须大于 0 且不超过 1")
+    end
+    return value
+end
+
 function M.read()
     local config = {
         defaultPath = "", worktreesPath = "~/.tern-kiku/worktrees", keybinding = "", manageKeybinding = "",
         barKeybinding = "ctrl+alt+k",
         lazygitKeybinding = "ctrl+b>alt+g", terminalKeybinding = "ctrl+b>t",
+        nvimKeybinding = "ctrl+b>ctrl+e",
         endToolKeybinding = "ctrl+b>shift+q",
-        executables = { git = "", lazygit = "", realpath = "" },
+        lazygitSize = { 1, 1 }, terminalSize = { 1, 1 },
+        executables = { git = "", lazygit = "", nvim = "", realpath = "" },
         agentsSidebar = copyAgents(),
     }
     local ok, err = pcall(function()
@@ -56,6 +68,8 @@ function M.read()
             assert(config[key] ~= nil, "未知配置项：" .. tostring(key))
             if key == "agentsSidebar" then
                 config.agentsSidebar = validateAgents(item)
+            elseif key == "lazygitSize" or key == "terminalSize" then
+                config[key] = validateSize(item, key)
             elseif key == "executables" then
                 assert(type(item) == "table" and item ~= tern.json.null, "executables 必须是 JSON 对象")
                 for name, executable in pairs(item) do

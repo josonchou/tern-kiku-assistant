@@ -10,6 +10,46 @@ function M.branchName(value)
     return (value:gsub(" ", "-"))
 end
 
+local NAME_MAX = 240
+local HASH_LENGTH = 8
+
+local function mul32(a, b)
+    local ah, al = bit32.rshift(a, 16), bit32.band(a, 0xffff)
+    local bh, bl = bit32.rshift(b, 16), bit32.band(b, 0xffff)
+    local low = al * bl
+    local mid = al * bh + ah * bl
+    return bit32.band(low + bit32.lshift(mid, 16), 0xffffffff)
+end
+
+local function hash32(value: string): number
+    local hash = 2166136261
+    for i = 1, #value do
+        hash = bit32.bxor(hash, value:byte(i))
+        hash = mul32(hash, 16777619)
+    end
+    return hash
+end
+
+-- A branch keeps its slashes; a directory leaf must not nest.
+function M.dirName(value: string): string
+    return (value:gsub("/", "-"))
+end
+
+-- One path component stays under the filesystem's 255-byte limit while the
+-- hash keeps names built from the same input stable and distinct.
+function M.fitName(value: string): string
+    if #value <= NAME_MAX then return value end
+    local suffix = "-" .. string.format("%0" .. HASH_LENGTH .. "x", hash32(value))
+    local cut = NAME_MAX - #suffix
+    while cut > 0 and cut < #value do
+        local following = value:byte(cut + 1)
+        -- Stop only at a character boundary: an ASCII byte or a UTF-8 lead byte.
+        if following < 0x80 or following >= 0xC0 then break end
+        cut -= 1
+    end
+    return value:sub(1, cut) .. suffix
+end
+
 function M.absolute(path, base, home)
     if path == "" or path:find("[%z\r\n]") then
         return nil, "目录不能为空或包含换行符。"
@@ -99,45 +139,83 @@ function M.occupied(worktrees)
     return result
 end
 
--- opts: { defaultPath, worktreesPath, home }
+local function available(path, taken)
+    if not taken(path) then return path end
+    local index = 2
+    while index < 1000 do
+        local candidate = path .. "-" .. index
+        if not taken(candidate) then return candidate end
+        index += 1
+    end
+    return nil
+end
+
+-- opts: { defaultPath, worktreesPath, home, exists }
 function M.targets(worktrees, currentRoot, dirName, opts)
     local mainRoot = worktrees[1] and worktrees[1].path or currentRoot
-    local parents, seen = {}, {}
+    local leaf = M.fitName(M.dirName(dirName))
+    local bases, seen = {}, {}
     local function add(path)
         if path and path ~= "" and not seen[path] then
             seen[path] = true
-            table.insert(parents, path)
+            table.insert(bases, path)
         end
     end
-    -- The centralized directory leads: <worktreesPath>/<repository>/<name>.
+    local function join(parent, name)
+        return M.absolute(name, parent, opts.home)
+    end
+    -- The centralized directory leads: <worktreesPath>/<project>-<name>.
     if opts.worktreesPath ~= "" then
         local central, err = M.absolute(opts.worktreesPath, mainRoot, opts.home)
         if not central then return nil, err end
-        local repo = M.baseName(mainRoot)
-        if repo and worktrees[1] and worktrees[1].bare and repo:sub(-4) == ".git" then
-            repo = repo:sub(1, -5)
+        local project = M.baseName(mainRoot)
+        if project and worktrees[1] and worktrees[1].bare and project:sub(-4) == ".git" then
+            project = project:sub(1, -5)
         end
-        local parent = central
-        if repo then parent = central .. "/" .. repo end
-        add(parent)
+        local name = leaf
+        if project and project ~= "" then
+            name = M.fitName(project .. "-" .. M.dirName(dirName))
+        end
+        local path, pathError = join(central, name)
+        if not path then return nil, pathError end
+        add(path)
     end
     -- Lazygit's model shows the current tree first, including linked trees.
     for i, row in ipairs(worktrees) do
-        if i > 1 and row.path == currentRoot then add(M.parent(row.path)) end
+        if i > 1 and row.path == currentRoot then
+            local path, err = join(M.parent(row.path), leaf)
+            if not path then return nil, err end
+            add(path)
+        end
     end
     for i, row in ipairs(worktrees) do
-        if i > 1 then add(M.parent(row.path)) end
+        if i > 1 then
+            local path, err = join(M.parent(row.path), leaf)
+            if not path then return nil, err end
+            add(path)
+        end
     end
     if opts.defaultPath ~= "" then
-        local path, err = M.absolute(opts.defaultPath, mainRoot, opts.home)
+        local parent, err = M.absolute(opts.defaultPath, mainRoot, opts.home)
+        if not parent then return nil, err end
+        local path, pathError = join(parent, leaf)
+        if not path then return nil, pathError end
+        add(path)
+    end
+    if #bases == 0 then
+        local path, err = join(M.parent(mainRoot), leaf)
         if not path then return nil, err end
         add(path)
     end
-    if #parents == 0 then add(M.parent(mainRoot)) end
-    local result = {}
-    for _, parent in ipairs(parents) do
-        local path, err = M.absolute(dirName, parent, opts.home)
-        if not path then return nil, err end
+    if not opts.exists then return bases end
+    local assigned, result = {}, {}
+    local function taken(path)
+        return assigned[path] == true or opts.exists(path) == true
+    end
+    for _, base in ipairs(bases) do
+        local path = available(base, taken)
+        if not path then return nil, "目标目录已存在且无法生成可用名称：" .. base end
+        assigned[path] = true
         table.insert(result, path)
     end
     return result

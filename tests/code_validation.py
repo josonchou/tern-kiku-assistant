@@ -19,6 +19,7 @@ CASES = [
     "different_tab_creates_distinct_instance",
     "cross_tab_reuse_returns_origin_tab",
     "tool_kinds_coexist",
+    "tool_size_config_rejects_invalid_ratios",
     "scratch_park_restore_and_end",
     "glance_pip_restore_and_end",
     "bar_restore_managed_tool_returns_origin_tab",
@@ -57,7 +58,14 @@ CASES = [
     "silent_start_records_identity_without_typing",
     "unsupported_shell_reports_and_keeps_pane",
     "lazygit_falls_back_to_login_path",
+    "lazygit_gets_login_path_when_resolved",
     "missing_program_still_reports_failure",
+    "nvim_opens_tiled_editor_and_reuses_by_tab_cwd",
+    "nvim_reuse_survives_reload_and_stale_records_drop",
+    "nvim_pane_closed_cleans_record",
+    "nvim_missing_program_hides_and_reports",
+    "nvim_object_rejects_changed_target",
+    "nvim_unknown_cwd_does_not_guess",
 ]
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -87,6 +95,9 @@ def main():
         "identity": "lib/tool_identity.luau",
         "launch": "lib/lazygit_launch.luau",
         "executables": "lib/executables.luau",
+        "nvim": "lib/nvim.luau",
+        "config": "lib/config.luau",
+        "agent_view": "lib/agent_view.luau",
         "tests": "tests/tool_code.luau",
         "fixture": "tests/code_fixture.luau",
     }
@@ -104,6 +115,8 @@ local function module(name)
         if path == "./code_fixture" then return module("fixture") end
         if path == "./tool_identity" then return module("identity") end
         if path == "./lazygit_launch" then return module("launch") end
+        if path == "./nvim" then return module("nvim") end
+        if path == "./agent_view" then return module("agent_view") end
         error("unsupported require " .. path)
     end}}, {{__index=_G}})
     local chunk,err=loadstring(sources[name], "@" .. name)

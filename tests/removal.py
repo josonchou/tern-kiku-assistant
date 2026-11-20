@@ -41,7 +41,7 @@ def _checkout_contents(root):
     visit(root)
     return contents
 
-def _select_remove(h, target, source=None, action="正常移除 worktree"):
+def _select_remove(h, target, source=None, action="移除"):
     source = source or h.repo
     for pane in h.lua_json("cx.session:panes()"):
         if (pane.get("kind") == "terminal" and pane.get("cwd") == str(source)
@@ -111,7 +111,7 @@ def run(h):
 
     # The target is unbound and unopened; the action should be selected through
     # the same real native interaction used by the management regressions.
-    _select_worktree(h, target, action="正常移除 worktree")
+    _select_worktree(h, target, action="移除")
     confirmation = h.picker(selected="取消")
     assert "取消" in (confirmation["selected"] or ""), confirmation
     assert target.is_dir()
@@ -121,7 +121,7 @@ def run(h):
     h.wait_for(lambda state: not state["picker"], "cancel default-selected removal confirmation")
     assert target.is_dir() and _registrations(h) == registered
     assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == refs
-    _select_worktree(h, target, action="正常移除 worktree")
+    _select_worktree(h, target, action="移除")
     confirmation = h.picker(selected="取消")
     assert "取消" in (confirmation["selected"] or ""), confirmation
     h.ctl("shot normal-removal-confirm")
@@ -411,14 +411,35 @@ def run(h):
     h.record("locking a worktree during confirmation cancels removal")
 
     stale = repo.parent / "normal-removal-prunable"
-    _add_checkout(h, stale, "external/normal-removal-prunable")
+    stale_branch = "external/normal-removal-prunable"
+    _add_checkout(h, stale, stale_branch)
+    stale_head = h.git("rev-parse", "refs/heads/" + stale_branch)
     shutil.rmtree(stale)
     stale_registration = _registrations(h)
     assert "prunable" in stale_registration[stale]
-    _expect_rejection(h, stale, expected_exists=False)
-    assert _registrations(h) == stale_registration and not stale.exists()
-    h.git("worktree", "prune", "--expire", "now")
-    h.record("prunable registrations are refused without pruning them")
+    stale_preserved = {
+        path: _checkout_contents(path) for path in stale_registration if path != stale
+    }
+    _select_remove(h, stale, action="清理失效登记")
+    confirmation = h.picker(selected="取消")
+    assert "取消" in (confirmation["selected"] or ""), confirmation
+    assert not stale.exists()
+    assert "prunable" in _registrations(h)[stale]
+    h.type_text("确认清理失效登记")
+    h.picker(selected="确认清理失效登记")
+    h.ctl("picker enter")
+    h.wait_for(
+        lambda _state: stale not in _registrations(h),
+        "missing checkout registration is cleaned after confirmation",
+    )
+    assert not stale.exists()
+    assert _registrations(h) == {
+        path: record for path, record in stale_registration.items() if path != stale
+    }
+    for path, expected in stale_preserved.items():
+        assert _checkout_contents(path) == expected, path
+    assert h.git("rev-parse", "refs/heads/" + stale_branch) == stale_head
+    h.record("confirmed cleanup removes only the missing checkout registration and keeps its branch")
     stale_other = repo.parent / "normal-removal-unrelated-prunable"
     _add_checkout(h, stale_other, "external/normal-removal-unrelated-prunable")
     shutil.rmtree(stale_other)

@@ -2,6 +2,13 @@ return function(agents, view, cx, stored, paneMap, getFocused, setFocused, addPa
     setDeferredFocus, getRequestedFocus, layoutState, resizes, pendingTimers, flushTimers)
     cx.toast = function() end
 
+    local choices = view.actionChoices({ host = 1, cwd = "/work" }, true)
+    local hasNvim = false
+    for _, choice in ipairs(choices) do
+        if choice.id == "nvim" then hasNvim = true end
+    end
+    eq(hasNvim, true, "sidebar offers opening nvim")
+
     --- 读取两份切片并按行 id 合并，形状与拆分前的 agents.model 一致。
     local function modelOf(store)
         local rowsSlice = store["agents.rows"]

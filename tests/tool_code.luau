@@ -36,6 +36,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.loginProbes=0
         state.shellProgram="/bin/zsh"
         state.timers={}
+        state.kv={}
         state.splitLaunches={}
         state.commands={}
         state.events={}
@@ -62,7 +63,29 @@ return function(tools, tern, state, cx, fresh, selectedCase)
     end
     local function chooseFirst(opts) return opts.items[1] end
 
-    if selectedCase=="same_tab_different_source_reuses" then
+    if selectedCase=="tool_size_config_rejects_invalid_ratios" then
+        setup()
+        tern.plugin.dir="/virtual/plugin"
+        local configModule=fresh("config")
+        local invalid={
+            false,"",{}, {1}, {1,1,1}, {width=1,height=1},
+            {0,1}, {1,0}, {-0.5,1}, {1,-0.5},
+            {1.01,1}, {1,1.01}, {"1",1}, {1,false},
+        }
+        for _,key in ipairs({"lazygitSize","terminalSize"}) do
+            for _,value in ipairs(invalid) do
+                tern.fs.write(tern.plugin.dir.."/config.json",tern.json.encode({[key]=value}))
+                local config,err=configModule.read()
+                eq(type(err),"string")
+                tools.register(config,resolver(),err)
+                state.commands.open_terminal.run(cx)
+                state.commands.open_lazygit.run(cx)
+                eq(#toolPanes(),0)
+                eq(state.toasts[#state.toasts].level,"error")
+            end
+        end
+
+    elseif selectedCase=="same_tab_different_source_reuses" then
         setup()
         state.commands.open_terminal.run(cx)
         local first=toolPanes()
@@ -968,6 +991,30 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(#toolPanes(),1)
         eq(state.loginProbes,1)
 
+    elseif selectedCase=="lazygit_gets_login_path_when_resolved" then
+        setup()
+        state.env.PATH="/usr/bin:/bin"
+        state.loginPath="/Users/kiku/.local/bin:/opt/homebrew/bin:/usr/bin:/bin"
+        state.existingPaths={
+            ["/bin/zsh"]=true,["/usr/bin/git"]=true,["/usr/bin/lazygit"]=true,
+        }
+        tools.register({terminalKeybinding="",lazygitKeybinding="",endToolKeybinding=""},
+            fresh("executables").new({}),nil)
+        state.commands.open_lazygit.run(cx)
+        local opened=toolPanes()[1]
+        eq(#toolPanes(),1)
+        eq(state.loginProbes,1)
+        local launched
+        for _,entry in ipairs(state.splitLaunches) do
+            if entry.pane==opened.pane then launched=entry.command end
+        end
+        eq(launched~=nil,true)
+        eq(launched:find("/usr/bin/lazygit",1,true)~=nil,true)
+        -- lazygit's own editor/merge tools must see the interactive login PATH
+        -- even when git and lazygit resolved from the daemon PATH.
+        eq(launched:find("/Users/kiku/.local/bin",1,true)~=nil,true)
+        eq(launched:find("/opt/homebrew/bin",1,true)~=nil,true)
+
     elseif selectedCase=="missing_program_still_reports_failure" then
         setup()
         state.existingPaths={["/bin/zsh"]=true,["/usr/bin/git"]=true}
@@ -1026,6 +1073,161 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(#toolPanes(),1)
         eq(toolPanes()[1].cwd,"/work/changed-repository")
         eq(toolPanes()[1].floating,true)
+
+    elseif selectedCase=="nvim_opens_tiled_editor_and_reuses_by_tab_cwd" then
+        setup()
+        local function registerNvim()
+            return fresh("nvim").register({nvimKeybinding=""},{
+                ready=function() return true end,
+                path=function() return "/opt/homebrew/bin/nvim" end,
+                env="/usr/bin:/bin",
+            },nil)
+        end
+        registerNvim()
+        eq(state.commands.open_nvim~=nil,true)
+        state.commands.open_nvim.run(cx)
+        local toolPanesNvim={}
+        for _,pane in ipairs(cx.session:panes()) do
+            if pane.pane>=30 then table.insert(toolPanesNvim,pane) end
+        end
+        eq(#toolPanesNvim,1)
+        local opened=toolPanesNvim[1]
+        eq(opened.kind,"agent")
+        eq(opened.floating==true,false)
+        eq(opened.tab,11)
+        eq(cx.session:focused(),opened.pane)
+        local launch
+        for _,entry in ipairs(state.splitLaunches) do
+            if entry.pane==opened.pane then launch=entry end
+        end
+        eq(launch~=nil,true)
+        eq(launch.cwd,"/work/project")
+        eq(launch.command:find("PATH='/usr/bin:/bin'",1,true)~=nil,true)
+        eq(launch.command:find("/opt/homebrew/bin/nvim",1,true)~=nil,true)
+        -- The directory argument keeps editor configs from chdir-ing to their own default.
+        eq(launch.command:find("'/work/project'",1,true)~=nil,true)
+        eq(#state.runCallbacks,0)
+        local records=state.kv["nvim.panes"]
+        eq(type(records),"table")
+        eq(#records,1)
+        eq(records[1].pane,opened.pane)
+        eq(records[1].tab,11)
+        eq(records[1].cwd,"/work/project")
+        state.focus=1
+        state.commands.open_nvim.run(cx)
+        eq(#toolPanesNvim,1)
+        eq(cx.session:focused(),opened.pane)
+        state.focus=2
+        state.panes[2].cwd="/work/other"
+        state.commands.open_nvim.run(cx)
+        local after={}
+        for _,pane in ipairs(cx.session:panes()) do
+            if pane.pane>=30 then table.insert(after,pane) end
+        end
+        eq(#after,2)
+
+    elseif selectedCase=="nvim_reuse_survives_reload_and_stale_records_drop" then
+        setup()
+        local function registerNvim()
+            fresh("nvim").register({nvimKeybinding=""},{
+                ready=function() return true end,
+                path=function() return "/opt/homebrew/bin/nvim" end,
+                env="/usr/bin:/bin",
+            },nil)
+        end
+        registerNvim()
+        state.commands.open_nvim.run(cx)
+        local opened
+        for _,pane in ipairs(cx.session:panes()) do
+            if pane.pane>=30 then opened=pane end
+        end
+        eq(opened~=nil,true)
+        -- A reloaded window reads the record from kv and focuses the same pane.
+        state.focus=1
+        registerNvim()
+        state.commands.open_nvim.run(cx)
+        eq(cx.session:focused(),opened.pane)
+        eq(#(state.kv["nvim.panes"] or {}),1)
+        -- A record whose pane is no longer live (here: already exited) is dropped.
+        state.panes[opened.pane].exited=0
+        state.focus=1
+        registerNvim()
+        state.commands.open_nvim.run(cx)
+        local records=state.kv["nvim.panes"]
+        eq(#records,1)
+        eq(records[1].pane~=opened.pane,true)
+
+    elseif selectedCase=="nvim_pane_closed_cleans_record" then
+        setup()
+        fresh("nvim").register({nvimKeybinding=""},{
+            ready=function() return true end,
+            path=function() return "/opt/homebrew/bin/nvim" end,
+            env="/usr/bin:/bin",
+        },nil)
+        state.commands.open_nvim.run(cx)
+        local opened
+        for _,pane in ipairs(cx.session:panes()) do
+            if pane.pane>=30 then opened=pane end
+        end
+        eq(opened~=nil,true)
+        -- Tern closes a Launch.command pane when its program exits; the
+        -- plugin only reacts to pane_closed and never polls pane state.
+        state.events.pane_closed({pane=opened.pane},cx)
+        eq(#(state.kv["nvim.panes"] or {}),0)
+        -- Records left over while the plugin was unloaded are pruned once on
+        -- window_start, without touching any live pane.
+        state.kv["nvim.panes"]={{pane=999,host=7,session=9,tab=11,cwd="/work/project"}}
+        state.events.window_start(cx)
+        eq(#(state.kv["nvim.panes"] or {}),0)
+        eq(#state.timers,0)
+
+    elseif selectedCase=="nvim_missing_program_hides_and_reports" then
+        setup()
+        fresh("nvim").register({nvimKeybinding=""},{
+            ready=function() return false end,
+            path=function() return nil end,
+            env="/usr/bin:/bin",
+        },nil)
+        eq(state.commands.open_nvim.available(),false)
+        state.commands.open_nvim.run(cx)
+        eq(#toolPanes(),0)
+        local last=state.toasts[#state.toasts]
+        eq(last.level,"error")
+        eq(last.title,"无法打开 nvim")
+        eq(last.detail:find("executables.nvim",1,true)~=nil,true)
+
+    elseif selectedCase=="nvim_object_rejects_changed_target" then
+        setup()
+        local module=fresh("nvim")
+        module.register({nvimKeybinding=""},{
+            ready=function() return true end,
+            path=function() return "/opt/homebrew/bin/nvim" end,
+            env="/usr/bin:/bin",
+        },nil)
+        state.panes[2].cwd="/work/other"
+        module.openObject(cx,{pane=2,host=7,session=9,tab=11,cwd="/work/other"})
+        local opened
+        for _,pane in ipairs(cx.session:panes()) do
+            if pane.pane>=30 then opened=pane end
+        end
+        eq(opened~=nil,true)
+        eq(opened.cwd,"/work/other")
+        eq(cx.session:focused(),opened.pane)
+        module.openObject(cx,{pane=2,host=7,session=9,tab=11,cwd="/work/stale"})
+        eq(#toolPanes(),1)
+        eq(state.toasts[#state.toasts].title,"无法打开 nvim")
+
+    elseif selectedCase=="nvim_unknown_cwd_does_not_guess" then
+        setup()
+        fresh("nvim").register({nvimKeybinding=""},{
+            ready=function() return true end,
+            path=function() return "/opt/homebrew/bin/nvim" end,
+            env="/usr/bin:/bin",
+        },nil)
+        state.panes[1].cwd=""
+        state.commands.open_nvim.run(cx)
+        eq(#toolPanes(),0)
+        eq(state.toasts[#state.toasts].title,"无法打开 nvim")
 
     else
         error("unknown code validation case: "..tostring(selectedCase))

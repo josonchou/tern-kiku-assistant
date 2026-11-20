@@ -1,9 +1,10 @@
-"""Real Git pending-operation protection through native removal interactions."""
+"""Real Git pending-operation review through native removal interactions."""
 
+import json
 
 from pathlib import Path
 
-from dangerous_removal import _authorize_to_external_confirmation, _confirm_dangerous
+from dangerous_removal import _authorize_to_external_confirmation, _begin_dangerous, _confirm_dangerous
 from management import _has_error_alert
 from removal import _checkout_contents, _registrations, _select_remove
 
@@ -134,7 +135,7 @@ def _wait_for_pending_outcome(h, target, label):
 
 
 def _authorize_normal_removal(h, target):
-    _select_remove(h, target, action="正常移除 worktree")
+    _select_remove(h, target, action="移除")
     initial = h.picker(selected="取消")
     assert "取消" in (initial["selected"] or ""), initial
     h.type_text("查看完整目标路径…")
@@ -189,6 +190,69 @@ def _remove_clean_target_with_pending_checkouts(h, repo, name, branch, fixtures,
     h.record("a clean target with " + name + " is removable while all other checkouts and pending recovery data remain")
 
 
+def _run_cherry_pick_conflict(h):
+    target = h.repo.parent / "pending-operation-cherry-pick-conflict"
+    branch = "external/pending-operation-cherry-pick-conflict"
+    _add_clean_target(h, target, branch)
+    base = h.git("rev-parse", "HEAD", cwd=target)
+    (target / "README.md").write_text("incoming content conflicts with a deletion\n")
+    h.git("add", "README.md", cwd=target)
+    h.git("commit", "-m", "incoming modification", cwd=target)
+    incoming = h.git("rev-parse", "HEAD", cwd=target)
+    h.git("checkout", "--detach", base, cwd=target)
+    h.git("rm", "README.md", cwd=target)
+    h.git("commit", "-m", "delete the incoming path", cwd=target)
+    result = h.git("cherry-pick", incoming, cwd=target, check=False)
+    assert result.returncode != 0, result
+    assert h.git("status", "--porcelain=v1", cwd=target) == "DU README.md"
+    assert h.git("rev-parse", "--verify", "CHERRY_PICK_HEAD", cwd=target) == incoming
+    index = h.git("ls-files", "-v", "--stage", "-z", cwd=target)
+    assert index.startswith("M ") and "\tREADME.md\0" in index, repr(index)
+    git_dir = Path(h.git("rev-parse", "--absolute-git-dir", cwd=target))
+    registrations = _registrations(h)
+    snapshots = {path: _snapshot(h, path) for path in registrations}
+    root_refs = {path: _root_refs(h, path) for path in registrations}
+    contents = {path: _checkout_contents(path) for path in registrations}
+
+    def assert_preserved():
+        assert _registrations(h) == registrations
+        for path in registrations:
+            assert _snapshot(h, path) == snapshots[path], path
+            assert _root_refs(h, path) == root_refs[path], path
+            assert _checkout_contents(path) == contents[path], path
+
+    _select_remove(h, target)
+    _wait_for_pending_outcome(h, target, "ordinary removal of a conflicted cherry-pick")
+    assert_preserved()
+    _begin_dangerous(h, target)
+    preview = json.dumps(h.ctl("tree"), ensure_ascii=False)
+    assert "CHERRY_PICK_HEAD" in preview and "README.md" in preview, preview
+    assert "未解决冲突" in preview, preview
+    h.ctl("shot dangerous-removal-cherry-pick-conflict")
+    h.ctl("picker esc")
+    h.wait_for(lambda state: not state["picker"], "cancel conflicted cherry-pick risk review")
+    assert_preserved()
+
+    _authorize_to_external_confirmation(h, target)
+    _confirm_dangerous(h)
+    h.wait_for(
+        lambda state: not state["picker"] and not target.exists()
+        and target not in _registrations(h),
+        "explicit force removal discards the conflicted cherry-pick and its recovery state",
+    )
+    assert not git_dir.exists()
+    assert _registrations(h) == {
+        path: record for path, record in registrations.items() if path != target
+    }
+    assert h.git("rev-parse", "refs/heads/" + branch) == incoming
+    for path in registrations:
+        if path != target:
+            assert _snapshot(h, path) == snapshots[path], path
+            assert _root_refs(h, path) == root_refs[path], path
+            assert _checkout_contents(path) == contents[path], path
+    h.record("force removal explicitly discards a detached DU cherry-pick conflict while cancellation and ordinary removal preserve it")
+
+
 def run(h):
     repo = h.repo
 
@@ -221,14 +285,21 @@ def run(h):
         h, repo.parent / "pending-operation-present-at-review",
         "external/pending-operation-present-at-review", "pending at initial review",
     )
-    for action in ("正常移除 worktree", "危险移除 worktree"):
-        for attempt in range(2):
-            _select_remove(h, initial_pending["target"], action=action)
-            _wait_for_pending_outcome(
-                h, initial_pending["target"], action + " initial pending attempt " + str(attempt + 1),
-            )
-            _assert_pending_preserved(h, initial_pending)
-        h.record(action + " rejects a pending autostash at initial review and allows a fresh retry")
+    for attempt in range(2):
+        _select_remove(h, initial_pending["target"])
+        _wait_for_pending_outcome(
+            h, initial_pending["target"], "ordinary removal initial pending attempt " + str(attempt + 1),
+        )
+        _assert_pending_preserved(h, initial_pending)
+    h.record("ordinary removal rejects a pending autostash at initial review and allows a fresh retry")
+    _begin_dangerous(h, initial_pending["target"])
+    preview = json.dumps(h.ctl("tree"), ensure_ascii=False)
+    assert "MERGE_AUTOSTASH" in preview, preview
+    h.ctl("shot dangerous-removal-pending-autostash")
+    h.ctl("picker esc")
+    h.wait_for(lambda state: not state["picker"], "cancel pending autostash force-removal review")
+    _assert_pending_preserved(h, initial_pending)
+    h.record("force-removal preview discloses pending autostash recovery data and cancellation preserves it")
 
     independent_clean = repo.parent / "pending-operation-independent-clean-target"
     h.git(
@@ -271,3 +342,27 @@ def run(h):
         h, repo, "merge-head-branch-clean-target",
         "MERGE_HEAD", pending_fixtures,
     )
+
+    target = initial_pending["target"]
+    git_dir = Path(h.git("rev-parse", "--absolute-git-dir", cwd=target))
+    refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
+    registrations = _registrations(h)
+    expected_registrations = {
+        path: record for path, record in registrations.items() if path != target
+    }
+    _authorize_to_external_confirmation(h, target)
+    _confirm_dangerous(h)
+    h.wait_for(
+        lambda state: not state["picker"] and not target.exists()
+        and target not in _registrations(h),
+        "explicit force removal discards a pending merge and its private autostash pointer",
+    )
+    assert not git_dir.exists()
+    assert _registrations(h) == expected_registrations
+    assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == refs
+    for fixture in (normal_race, dangerous_race):
+        fixture["registrations"] = expected_registrations
+        _assert_pending_preserved(h, fixture)
+    h.record("force removal discards acknowledged merge/autostash recovery state without touching branches or other pending operations")
+
+    _run_cherry_pick_conflict(h)

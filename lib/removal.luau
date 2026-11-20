@@ -70,21 +70,20 @@ function M.validateRefSnapshot(output)
     return marker
 end
 
-function M.requireNoPendingOperation(entries, refs)
-    local unknownState = "请先保存内容，再手动完成或中止相关操作；无法确认未完成Git操作状态，拒绝移除。"
+function M.pendingOperations(entries, refs)
+    local unknownState = "无法确认未完成Git操作状态；拒绝移除。"
     requireSafe(type(entries) == "table" and type(refs) == "string", unknownState)
-    local marker
+    local markers = {}
     for _, entry in ipairs(entries) do
-        requireSafe(type(entry) == "string",
-            "请先保存内容，再手动完成或中止相关操作；无法确认未完成Git操作目录状态，拒绝移除。")
-        if not marker and pendingOperationMarkers[entry] then marker = entry end
+        requireSafe(type(entry) == "string", unknownState)
+        if pendingOperationMarkers[entry] then markers[entry] = true end
     end
     local refMarker = M.validateRefSnapshot(refs)
-    if not marker then marker = refMarker end
-    if marker then
-        error("未完成Git操作；请先保存内容，再手动完成或中止。标记：" .. marker, 0)
-    end
-    return true
+    if refMarker then markers[refMarker] = true end
+    local result = {}
+    for marker in pairs(markers) do table.insert(result, marker) end
+    table.sort(result)
+    return result
 end
 
 
@@ -99,13 +98,25 @@ function M.requireRegistered(worktree, mainRoot)
     requireSafe(worktree.path ~= mainRoot, "主工作树不可移除。")
 end
 
+-- 目标 checkout 目录已不存在时，Git 仍保留失效登记；清理登记前只校验身份，
+-- 不要求目录可读，也不允许锁定、bare 或主工作树进入该路径。
+function M.requireMissingRegistered(worktree, mainRoot)
+    requireSafe(worktree and worktree.path and worktree.path ~= "",
+        "目标 worktree 登记已变化；请重新选择。")
+    requireSafe(not worktree.bare, "Bare repository 不能移除。")
+    requireSafe(not worktree.locked,
+        "目标 worktree 已锁定；请先由操作者手动解锁并重新检查。")
+    requireSafe(worktree.prunable, "目标 worktree 登记仍有效；请按移除流程处理。")
+    requireSafe(worktree.path ~= mainRoot, "主工作树不可移除。")
+end
+
 function M.requireRemovable(worktree, mainRoot, sourceCommon)
     M.requireRegistered(worktree, mainRoot)
     requireSafe(worktree.root == worktree.path and worktree.commonDir == sourceCommon,
         "目标 worktree 的实际 root 或 common-dir 与来源仓库不符；拒绝移除。")
 end
 
-function M.requireCompleteFiles(untracked, ignored, indexFlags)
+function M.requireCompleteFiles(untracked, ignored, indexFlags, allowUnmerged)
     for _, records in ipairs({ M.nulRecords(untracked, "Git untracked 文件列表"),
         M.nulRecords(ignored, "Git ignored 文件列表") }) do
         for _, path in ipairs(records) do
@@ -119,25 +130,28 @@ function M.requireCompleteFiles(untracked, ignored, indexFlags)
         requireSafe(flag ~= "S" and flag:lower() ~= flag,
             "目标 worktree 存在 assume-unchanged 或 skip-worktree 等隐藏索引标记；请手动检查。")
         requireSafe(path ~= "", "目标 worktree 索引状态无法确认；拒绝移除。")
-        requireSafe(flag == "H", "目标 worktree 索引标记未知；拒绝移除。")
+        requireSafe(flag == "H" or flag == "M", "目标 worktree 索引标记未知；拒绝移除。")
+        requireSafe(flag ~= "M" or allowUnmerged == true,
+            "目标 worktree 存在未解决冲突；请先处理，或选择强制移除明确丢弃。")
         requireSafe(mode == "100644" or mode == "100755" or mode == "120000",
-            mode == "160000" and "目标 worktree 含有子模块；其内部文件无法完整审查，正常移除已拒绝。"
+            mode == "160000" and "目标 worktree 含有子模块；其内部文件无法完整审查，移除已拒绝。"
                 or "目标 worktree 索引文件模式未知；拒绝移除。")
-        requireSafe(oid ~= "" and stage == "0", "目标 worktree 索引状态无法确认；拒绝移除。")
+        requireSafe(oid ~= "" and ((flag == "H" and stage == "0")
+            or (flag == "M" and stage ~= "0")), "目标 worktree 索引状态无法确认；拒绝移除。")
     end
 end
 
 function M.requireClean(status, untracked, ignored, indexFlags)
     M.requireCompleteFiles(untracked, ignored, indexFlags)
-    requireSafe(status == "", "目标 worktree 存在 tracked 或 untracked 修改；正常移除已拒绝。")
-    requireSafe(untracked == "", "目标 worktree 存在 untracked 文件；正常移除已拒绝。")
-    requireSafe(ignored == "", "目标 worktree 存在 ignored 文件；正常移除已拒绝。")
+    requireSafe(status == "", "目标 worktree 存在 tracked 或 untracked 修改；移除已拒绝。")
+    requireSafe(untracked == "", "目标 worktree 存在 untracked 文件；移除已拒绝。")
+    requireSafe(ignored == "", "目标 worktree 存在 ignored 文件；移除已拒绝。")
 end
 
 function M.requireProtectedDetached(worktree, containedRefs)
     if worktree.detached then
         requireSafe(type(containedRefs) == "table" and #containedRefs > 0,
-            "Detached HEAD 未受本地／远程分支或标签保护；正常移除已拒绝。")
+            "Detached HEAD 未受本地／远程分支或标签保护；移除已拒绝。")
     end
 end
 
@@ -223,7 +237,8 @@ function M.sameSnapshot(before, after)
 end
 
 function M.snapshot(
-    worktree, registrations, paneLocations, head, branch, status, ignored, indexFlags, refs, untracked, paneSignature
+    worktree, registrations, paneLocations, head, branch, status, ignored, indexFlags, refs, untracked, paneSignature,
+    pendingOperations
 )
     local values = {
         path = worktree.path, head = worktree.head or "", branch = worktree.branch or "",
@@ -234,6 +249,7 @@ function M.snapshot(
         untracked = untracked or "", paneSignature = paneSignature or "",
         branchValue = branch or "", status = status, ignored = ignored, indexFlags = indexFlags, refs = refs,
         gitDir = worktree.gitDir or "",
+        pendingOperations = pendingOperations or "",
     }
     local result = {}
     for key, value in pairs(values) do table.insert(result, { key = key, value = value }) end

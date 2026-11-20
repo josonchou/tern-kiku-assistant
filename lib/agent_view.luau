@@ -183,7 +183,9 @@ function M.actionChoices(row, localHost)
     local reason = M.actionDisabledReason(row, localHost)
     return {
         { label = "新 omp", id = "omp", detail = reason }, { label = "临时终端", id = "terminal", detail = reason },
-        { label = "lazygit", id = "lazygit", detail = reason }, { label = "查看详情", id = "details" },
+        { label = "lazygit", id = "lazygit", detail = reason },
+        { label = "打开 nvim", id = "nvim", detail = reason },
+        { label = "查看详情", id = "details" },
     }
 end
 function M.objectSummary(row)
