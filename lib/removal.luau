@@ -31,6 +31,13 @@ function M.require(condition, message)
     requireSafe(condition, message)
 end
 
+local function failureDetail(status, stderr, stdout)
+    local detail = (stderr ~= "" and stderr or stdout):gsub("[\r\n]+", " "):sub(1, 1800)
+    -- 原生通知只展示第一行；详情必须并入同一行，操作者才能看到失败原因。
+    if detail ~= "" then return " " .. detail end
+    return " 退出码：" .. tostring(status) .. "（无输出）"
+end
+
 function M.result(result, label)
     requireSafe(result and not result.timed_out,
         label .. "超时，无法确认结果；请手动核查当前状态。")
@@ -38,11 +45,11 @@ function M.result(result, label)
         and #result.stdout < OUTPUT_LIMIT and #result.stderr < OUTPUT_LIMIT,
         label .. "输出达到 16 MiB 上限，无法确认完整结果；请手动核查。")
     requireSafe(result.status == 0,
-        label .. "失败，无法确认结果；请手动核查当前状态。\n"
-            .. (result.stderr ~= "" and result.stderr or result.stdout):sub(1, 1800))
+        label .. "失败，无法确认结果；请手动核查当前状态。"
+            .. failureDetail(result.status, result.stderr, result.stdout))
     requireSafe(result.stderr == "",
-        label .. "标准错误非空，无法确认结果；请手动核查当前状态。\n"
-            .. result.stderr:sub(1, 1800))
+        label .. "标准错误非空，无法确认结果；请手动核查当前状态。"
+            .. failureDetail(result.status, result.stderr, ""))
     return result.stdout
 end
 

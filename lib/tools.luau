@@ -1,6 +1,7 @@
 local tern = require("tern")
 local identity = require("./tool_identity")
 local lazygitLaunch = require("./lazygit_launch")
+local dialog = require("./dialog")
 local M = {}
 local executables
 local configError
@@ -666,21 +667,57 @@ local function endTool(cx)
         cx:toast("error", "工具身份未确认", "保留当前窗格；未显示结束确认，也未执行结束操作。")
         return
     end
-    local detail = describePane(liveTool(cx, tool))
-    cx:pick({ placeholder = "确认结束工具？未知或运行中的任务可能一并结束。", items = {
-        { label = "取消", id = "cancel", current = true, detail = detail },
-        { label = "结束此窗格", id = "end", detail = detail },
-    } }):next(function(item, err, nextCx)
-        if not nextCx or err or not item or item.id ~= "end" then return end
-        if tools[tool.key] ~= tool or byPane[tool.pane] ~= tool then return end
-        if not nextCx.session:pane(tool.pane) then removeTool(tool, true); return end
-        local closed, closeError = pcall(function() nextCx.layout:close(tool.pane) end)
-        if not closed then
-            nextCx:toast("error", "无法结束工具", tostring(closeError))
-            return
-        end
-        if not nextCx.session:pane(tool.pane) then removeTool(tool, true) end
-    end)
+    local livePane = liveTool(cx, tool)
+    local detail = describePane(livePane)
+    local infoItems = {}
+    if livePane and type(livePane.title) == "string" and livePane.title ~= "" then
+        table.insert(infoItems, { icon = "terminal", primary = "标题：" .. livePane.title })
+    end
+    if livePane and type(livePane.cwd) == "string" and livePane.cwd ~= "" then
+        table.insert(infoItems, { icon = "folder", primary = "目录：" .. livePane.cwd })
+    end
+    if livePane and type(livePane.running) == "table" and type(livePane.running.line) == "string" then
+        table.insert(infoItems, { icon = "warn", primary = "前台命令：" .. livePane.running.line })
+    elseif livePane and livePane.busy == true then
+        table.insert(infoItems, { icon = "warn", primary = "状态：正在运行前台命令" })
+    else
+        table.insert(infoItems, { icon = "info", primary = "状态：无前台命令" })
+    end
+    dialog.open(cx, {
+        mode = "confirm",
+        compact = true,
+        title = "确认结束当前工具？",
+        subtitle = detail,
+        icon = "x-circle",
+        tone = "danger",
+        notice = {
+            tone = "warn",
+            icon = "warn",
+            text = "未知或运行中的前台任务可能一并结束；不会删除终端中已创建的文件。",
+        },
+        sections = {
+            {
+                title = "目标窗格实时信息",
+                items = infoItems,
+            },
+        },
+        cancelLabel = "取消",
+        confirmLabel = "结束此窗格",
+        confirmIcon = "x-circle",
+        destructive = true,
+    }, {
+        onConfirm = function(nextCx)
+            if not nextCx then return end
+            if tools[tool.key] ~= tool or byPane[tool.pane] ~= tool then return end
+            if not nextCx.session:pane(tool.pane) then removeTool(tool, true); return end
+            local closed, closeError = pcall(function() nextCx.layout:close(tool.pane) end)
+            if not closed then
+                nextCx:toast("error", "无法结束工具", tostring(closeError))
+                return
+            end
+            if not nextCx.session:pane(tool.pane) then removeTool(tool, true) end
+        end,
+    })
 end
 
 local function restore(cx)
@@ -696,49 +733,74 @@ local function restore(cx)
         if tool.host == request.host and tool.session == request.session
             and pane and pane.exited == nil and pane.parked == true then
             local kind = tool.kind == "lazygit" and "lazygit" or "终端"
-            table.insert(items, { label = "本机 · " .. kind .. " · " .. tool.cwd, tool = tool })
+            local icon = tool.kind == "lazygit" and "branch" or "terminal"
+            table.insert(items, {
+                label = "本机 · " .. kind .. " · " .. tool.cwd,
+                icon = icon,
+                tool = tool,
+            })
         end
     end
     if #items == 0 then cx:toast("info", "没有可恢复的收起工具。"); return end
-    cx:pick({ placeholder = "选择恢复的工具", items = items }):next(function(item, err, pickedCx)
-        if not pickedCx or err or not item or not requestValid(pickedCx, request) then return end
-        local tool = item.tool
-        local destination = request.tab
-        for _, tab in ipairs(pickedCx.session:tabs()) do
-            if tab.id == tool.originTab and tab.session == tool.session then
-                destination = tool.originTab
-                break
+    dialog.pick(cx, {
+        placeholder = "选择恢复的工具",
+        action = "恢复",
+        brand = "Kiku 工具",
+        items = items,
+    }, {
+        onSelect = function(pickedCx, item)
+            if not pickedCx or not item or not requestValid(pickedCx, request) then return end
+            local tool = item.tool
+            local destination = request.tab
+            for _, tab in ipairs(pickedCx.session:tabs()) do
+                if tab.id == tool.originTab and tab.session == tool.session then
+                    destination = tool.originTab
+                    break
+                end
             end
-        end
-        local key = tupleKey(destination, tool.cwd, tool.kind)
-        local conflict = tools[key]
-        if conflict and conflict ~= tool and liveTool(pickedCx, conflict) then
-            pickedCx:pick({ placeholder = "该归属已有同类工具", items = {
-                { label = "打开现有工具", detail = "所选收起实例保持不变", id = "existing" },
-                { label = "取消", id = "cancel", current = true },
-            } }):next(function(choice, choiceError, choiceCx)
-                if not choiceCx or choiceError or not choice or choice.id ~= "existing"
-                    or not requestValid(choiceCx, request) or tools[key] ~= conflict then return end
-                conflict.request = request
-                focusTool(choiceCx, conflict)
-            end)
-            return
-        end
-        local oldKey = tool.key
-        if not managedNow(pickedCx, tool) or not requestValid(pickedCx, request) then return end
-        local current = liveTool(pickedCx, tool)
-        if not current or current.exited ~= nil or current.parked ~= true
-            or (tools[key] and tools[key] ~= tool)
-            or not tiledTarget(pickedCx, destination, tool.pane, request.pane) then return end
-        if key ~= oldKey then
-            tools[oldKey] = nil
-            tool.key, tool.originTab = key, destination
-            tools[key] = tool
-        end
-        tool.request = request
-        displayTool(pickedCx, tool, request)
-        persist(tool)
-    end)
+            local key = tupleKey(destination, tool.cwd, tool.kind)
+            local conflict = tools[key]
+            if conflict and conflict ~= tool and liveTool(pickedCx, conflict) then
+                dialog.open(pickedCx, {
+                    mode = "confirm",
+                    compact = true,
+                    title = "该归属已有同类工具",
+                    subtitle = "目标标签页与启动目录下已存在运行中的同类型工具。",
+                    icon = "info",
+                    tone = "accent",
+                    notice = {
+                        icon = "info",
+                        text = "选择「打开现有工具」将聚焦已有实例；所选收起实例保持不变，不会自动关闭任何窗格。",
+                    },
+                    cancelLabel = "取消",
+                    confirmLabel = "打开现有工具",
+                    confirmIcon = "open",
+                    destructive = false,
+                }, {
+                    onConfirm = function(choiceCx)
+                        if not choiceCx or not requestValid(choiceCx, request) or tools[key] ~= conflict then return end
+                        conflict.request = request
+                        focusTool(choiceCx, conflict)
+                    end,
+                })
+                return
+            end
+            local oldKey = tool.key
+            if not managedNow(pickedCx, tool) or not requestValid(pickedCx, request) then return end
+            local current = liveTool(pickedCx, tool)
+            if not current or current.exited ~= nil or current.parked ~= true
+                or (tools[key] and tools[key] ~= tool)
+                or not tiledTarget(pickedCx, destination, tool.pane, request.pane) then return end
+            if key ~= oldKey then
+                tools[oldKey] = nil
+                tool.key, tool.originTab = key, destination
+                tools[key] = tool
+            end
+            tool.request = request
+            displayTool(pickedCx, tool, request)
+            persist(tool)
+        end,
+    })
 end
 
 function M.restoreSelected(cx, paneId)

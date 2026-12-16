@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from management import _has_error_alert
+from modal_helpers import click_in_dialog, wait_dialog, wait_dialog_closed
 
 
 def run(h):
@@ -55,25 +56,18 @@ def run(h):
     h.type_text("configured-git-path")
     h.picker(selected="configured-git-path")
     h.ctl("picker enter")
-    h.picker()
-    offered = set()
-    for _ in range(8):
-        selected = h.state()["picker"]["selected"]
-        if selected in offered:
-            break
-        offered.add(selected)
-        h.ctl("picker down 1")
-    assert not any("移除" in choice for choice in offered), offered
-    assert any("打开" in choice for choice in offered), offered
+    _dlg, action_text = wait_dialog(h, "管理 Git worktree", "打开／切换")
+    assert "移除" not in action_text, action_text
+    assert "打开" in action_text, action_text
     h.ctl("key escape")
-    h.wait_for(lambda state: not state["picker"], "cancel dependency-filtered actions")
+    wait_dialog_closed(h, "cancel dependency-filtered actions")
     h.ctl("plugins run plugin.kiku.manage_worktrees")
     h.picker()
     h.type_text("configured-git-path")
     h.picker(selected="configured-git-path")
     h.ctl("picker enter")
-    h.picker()
-    h.ctl("picker enter")
+    wait_dialog(h, "管理 Git worktree", "打开／切换")
+    click_in_dialog(h, "打开／切换")
     h.created(target, "configured-git-path")
     assert h.git("worktree", "list", "--porcelain", "-z") == before_removal_gate
     h.record("missing realpath disables removal but preserves real worktree opening")

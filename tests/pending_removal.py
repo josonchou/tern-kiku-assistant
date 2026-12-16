@@ -4,8 +4,15 @@ import json
 
 from pathlib import Path
 
-from dangerous_removal import _authorize_to_external_confirmation, _begin_dangerous, _confirm_dangerous
+from dangerous_removal import (
+    _authorize_to_external_confirmation,
+    _begin_dangerous,
+    _cancel_dangerous,
+    _confirm_dangerous,
+    wait_risk_list,
+)
 from management import _has_error_alert
+from modal_helpers import click_in_dialog, find_dialog, wait_dialog
 from removal import _checkout_contents, _registrations, _select_remove
 
 
@@ -127,32 +134,26 @@ def _refresh_pending_expectations(h, fixtures, excluded_path):
 
 
 def _wait_for_pending_outcome(h, target, label):
+    def settled(state):
+        tree = h.ctl("tree")
+        return not target.exists() or (
+            not state["picker"] and find_dialog(tree) is None and _has_error_alert(tree)
+        )
+
     h.wait_for(
-        lambda state: not target.exists()
-        or (not state["picker"] and _has_error_alert(h.ctl("tree"))),
+        settled,
         label + " rejects a pending Git operation or exposes an unsafe removal immediately",
     )
 
 
 def _authorize_normal_removal(h, target):
     _select_remove(h, target, action="移除")
-    initial = h.picker(selected="取消")
-    assert "取消" in (initial["selected"] or ""), initial
-    h.type_text("查看完整目标路径…")
-    h.picker(selected="查看完整目标路径")
-    h.ctl("picker enter")
-    preview = h.picker("prompt")
-    assert str(target) in (preview["query"] or ""), preview
-    h.ctl("key enter")
-    confirmation = h.picker(selected="取消")
-    assert "取消" in (confirmation["selected"] or ""), confirmation
-    return confirmation
+    _dlg, text = wait_dialog(h, "确认移除工作树", str(target), "取消")
+    return text
 
 
 def _confirm_normal_removal(h):
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并移除")
 
 
 def _assert_audit_unchanged(before, after):
@@ -225,12 +226,9 @@ def _run_cherry_pick_conflict(h):
     _wait_for_pending_outcome(h, target, "ordinary removal of a conflicted cherry-pick")
     assert_preserved()
     _begin_dangerous(h, target)
-    preview = json.dumps(h.ctl("tree"), ensure_ascii=False)
-    assert "CHERRY_PICK_HEAD" in preview and "README.md" in preview, preview
-    assert "未解决冲突" in preview, preview
+    wait_risk_list(h, "CHERRY_PICK_HEAD", "README.md", "未解决冲突")
     h.ctl("shot dangerous-removal-cherry-pick-conflict")
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state["picker"], "cancel conflicted cherry-pick risk review")
+    _cancel_dangerous(h)
     assert_preserved()
 
     _authorize_to_external_confirmation(h, target)
@@ -293,11 +291,9 @@ def run(h):
         _assert_pending_preserved(h, initial_pending)
     h.record("ordinary removal rejects a pending autostash at initial review and allows a fresh retry")
     _begin_dangerous(h, initial_pending["target"])
-    preview = json.dumps(h.ctl("tree"), ensure_ascii=False)
-    assert "MERGE_AUTOSTASH" in preview, preview
+    wait_risk_list(h, "MERGE_AUTOSTASH")
     h.ctl("shot dangerous-removal-pending-autostash")
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state["picker"], "cancel pending autostash force-removal review")
+    _cancel_dangerous(h)
     _assert_pending_preserved(h, initial_pending)
     h.record("force-removal preview discloses pending autostash recovery data and cancellation preserves it")
 

@@ -2,6 +2,40 @@ local tern = require("tern")
 local M = {}
 
 local view = require("./agent_view")
+local agyUsage = require("./agy_usage")
+
+local function copyAgyUsage()
+    local copy = {}
+    for key, value in pairs(agyUsage.DEFAULTS) do
+        copy[key] = value
+    end
+    return copy
+end
+
+local function validateAgyUsage(value)
+    assert(type(value) == "table" and value ~= tern.json.null, "agyUsage 必须是 JSON 对象")
+    for key, item in pairs(value) do
+        local default = agyUsage.DEFAULTS[key]
+        assert(default ~= nil, "未知配置项：agyUsage." .. tostring(key))
+        if type(default) == "boolean" then
+            assert(type(item) == "boolean", "agyUsage." .. key .. " 必须是布尔值")
+        else
+            assert(type(item) == "number" and item == item and item > -1e9 and item < 1e9,
+                "agyUsage." .. key .. " 必须是数字")
+        end
+    end
+    local merged = copyAgyUsage()
+    for key, item in pairs(value) do
+        merged[key] = item
+    end
+    assert(merged.intervalSec >= 60 and merged.intervalSec <= 86400, "agyUsage.intervalSec 超出范围（60–86400）")
+    assert(merged.manualCooldownSec >= 10 and merged.manualCooldownSec <= 600, "agyUsage.manualCooldownSec 超出范围（10–600）")
+    assert(merged.timeoutMs >= 3000 and merged.timeoutMs <= 60000, "agyUsage.timeoutMs 超出范围（3000–60000）")
+    assert(merged.maxBackoffSec >= merged.intervalSec and merged.maxBackoffSec <= 86400, "agyUsage.maxBackoffSec 超出范围")
+    assert(merged.rateLimitMinBackoffSec >= 60 and merged.rateLimitMinBackoffSec <= merged.maxBackoffSec,
+        "agyUsage.rateLimitMinBackoffSec 超出范围")
+    return merged
+end
 
 local function copyAgents()
     local copy = {}
@@ -56,8 +90,9 @@ function M.read()
         nvimKeybinding = "ctrl+b>ctrl+e",
         endToolKeybinding = "ctrl+b>shift+q",
         lazygitSize = { 1, 1 }, terminalSize = { 1, 1 },
-        executables = { git = "", lazygit = "", nvim = "", realpath = "" },
+        executables = { git = "", lazygit = "", nvim = "", realpath = "", agy = "" },
         agentsSidebar = copyAgents(),
+        agyUsage = copyAgyUsage(),
     }
     local ok, err = pcall(function()
         local path = tern.plugin.dir .. "/config.json"
@@ -68,6 +103,8 @@ function M.read()
             assert(config[key] ~= nil, "未知配置项：" .. tostring(key))
             if key == "agentsSidebar" then
                 config.agentsSidebar = validateAgents(item)
+            elseif key == "agyUsage" then
+                config.agyUsage = validateAgyUsage(item)
             elseif key == "lazygitSize" or key == "terminalSize" then
                 config[key] = validateSize(item, key)
             elseif key == "executables" then

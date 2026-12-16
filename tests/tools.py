@@ -7,6 +7,7 @@ import shlex
 import subprocess
 
 from management import _has_error_alert
+from modal_helpers import click_in_dialog, find_dialog, wait_dialog, wait_dialog_closed
 
 def _has_info_toast(node):
     if isinstance(node, dict):
@@ -36,7 +37,7 @@ def run(h):
     h.ctl("key shift+q")
     assert h.lua_json(f"cx.session:pane({source_id})"), \
         "End action on an ordinary source pane removed that pane"
-    assert not h.state().get("picker"), "End action on an ordinary pane opened a tool confirmation"
+    assert find_dialog(h.ctl("tree")) is None, "End action on an ordinary pane opened a tool confirmation"
     before = {pane["pane"] for pane in h.lua_json("cx.session:panes()")}
 
     h.ctl("key ctrl+b")
@@ -175,8 +176,9 @@ def run(h):
     # intact when accepted without moving the picker selection.
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")), "end confirmation opens")
+    wait_dialog(h, "确认结束当前工具？", "取消", "结束此窗格")
     h.ctl("key enter")
+    wait_dialog_closed(h, "default cancel closes end confirmation")
     h.wait_for(
         lambda _: bool(h.lua_json(f"cx.session:pane({tool_id})")),
         "default end choice keeps the tool pane",
@@ -237,8 +239,9 @@ def run(h):
     h.wait_for(lambda _: background_alive(), "second tool background process is observable")
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")), "background-task end confirmation opens")
+    wait_dialog(h, "确认结束当前工具？", "取消", "结束此窗格")
     h.ctl("key enter")
+    wait_dialog_closed(h, "default cancel closes background-task end confirmation")
     assert background_alive(), "Canceling end interrupted a background task"
     assert h.lua_json(f"cx.session:pane({second_tool['pane']})"), \
         "Canceling end removed the background-task terminal"
@@ -302,10 +305,8 @@ def run(h):
     h.lua(f"cx.layout:focus({failed_tool_id}); return true")
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "failed shell still offers the live end confirmation")
-    h.ctl("picker down 1")
-    h.ctl("key enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(lambda _: h.lua_json(f"cx.session:pane({failed_tool_id})") is None,
                "confirmed end closes the failed tool pane")
     h.lua(f"cx.layout:focus({source_id}); return true")
@@ -372,9 +373,8 @@ def run(h):
     h.lua(f"cx.layout:focus({tool_id}); return true")
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")), "confirmed end action opens")
-    h.ctl("picker down 1")
-    h.ctl("key enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({tool_id})") is None,
         "confirmed end closes only its owned tool terminal",
@@ -515,10 +515,8 @@ def run(h):
     assert {pane["pane"] for pane in h.lua_json("cx.session:panes()")} == panes_after_reload
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "adopted tool still asks before ending")
-    h.ctl("picker down 1")
-    h.ctl("key enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({stale_tool_id})") is None,
         "confirmed end closes the adopted tool pane",
@@ -675,10 +673,8 @@ def run(h):
     assert {pane["pane"] for pane in h.lua_json("cx.session:panes()")} == marker_panes_before
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "adopted tool asks before ending")
-    h.ctl("picker down 1")
-    h.ctl("key enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({unknown_tool_id})") is None,
         "confirmed end closes the adopted tool pane",
@@ -896,10 +892,8 @@ def run_restart(h):
     assert restarted_alive(), "Restore after native Restart ended the new shell"
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "restarted shell asks before ending")
-    h.ctl("picker down 1")
-    h.ctl("key enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({failed_tool_id})") is None,
         "confirmed end closes the restarted shell pane",

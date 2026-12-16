@@ -92,12 +92,14 @@ def main():
         return
     files = {
         "tools": "lib/tools.luau",
+        "dialog": "lib/dialog.luau",
         "identity": "lib/tool_identity.luau",
         "launch": "lib/lazygit_launch.luau",
         "executables": "lib/executables.luau",
         "nvim": "lib/nvim.luau",
         "config": "lib/config.luau",
         "agent_view": "lib/agent_view.luau",
+        "agy_usage": "lib/agy_usage.luau",
         "tests": "tests/tool_code.luau",
         "fixture": "tests/code_fixture.luau",
     }
@@ -113,10 +115,12 @@ local function module(name)
     local env = setmetatable({{require=function(path)
         if path == "tern" then return loaded.tern end
         if path == "./code_fixture" then return module("fixture") end
+        if path == "./dialog" then return module("dialog") end
         if path == "./tool_identity" then return module("identity") end
         if path == "./lazygit_launch" then return module("launch") end
         if path == "./nvim" then return module("nvim") end
         if path == "./agent_view" then return module("agent_view") end
+        if path == "./agy_usage" then return module("agy_usage") end
         error("unsupported require " .. path)
     end}}, {{__index=_G}})
     local chunk,err=loadstring(sources[name], "@" .. name)

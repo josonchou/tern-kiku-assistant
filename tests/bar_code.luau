@@ -70,22 +70,74 @@ return function(view, eq)
     eq(byPane[15].detail, "exited", "exit zero remains a known non-error state")
     eq(byPane[14].detail, "error", "recorded error remains visible over unknown Agent state")
     eq(byPane[16].detail, "", "unknown Agent state remains empty")
-    eq(contains(byPane[1].label, opts.tabs[1].name), false, "tab name is not repeated in the searchable label")
+    eq(contains(byPane[1].label, opts.tabs[1].name), false, "tab name is not repeated in the row label")
     eq(contains(byPane[1].label, opts.sessions[1].name), false, "session name is group-only context")
     eq(contains(byPane[1].label, "feature/x"), true, "branch remains searchable")
-    eq(contains(byPane[1].label, "work"), true, "directory keeps the folder glyph")
-    eq(contains(byPane[1].label, "feature/x"), true, "branch keeps its own glyph")
+    eq(byPane[1].cwd, "work", "directory is exposed as a structured field without Nerd Font glyphs")
+    eq(byPane[1].branch, "feature/x", "branch is exposed as a structured field without Nerd Font glyphs")
+    eq(contains(byPane[1].label, ""), false, "Nerd Font branch glyph hack is removed")
+    eq(contains(byPane[1].label, ""), false, "Nerd Font folder glyph hack is removed")
     eq(contains(byPane[1].group, opts.tabs[1].name), true, "manual tab name appears in the group heading")
     eq(contains(byPane[1].group, opts.sessions[1].name), true, "session context appears in the group heading")
     eq(contains(byPane[3].group, opts.tabs[2].title), false, "automatic tab title is not used as a group name")
 
     eq(byPane[2].icon, "app-claude", "agent program selects the icon")
     eq(byPane[4].icon, "branch", "native git icon")
-    eq(byPane[14].icon, "app-omp", "missing agent command falls back to omp")
+    eq(byPane[14].icon, "sparkle", "missing agent command falls back to generic agent icon")
     eq(byPane[6].icon, "terminal", "terminal icon")
+
+    -- Specific agent icons: agy / antigravity, omp, copilot, and unknown custom agents.
+    local iconBuilt = view.build({
+        panes = {
+            { pane = 301, kind = "agent", title = "AGY cmd", tab = 1 },
+            { pane = 302, kind = "agent", title = "AGY neon no-cmd", tab = 1 },
+            { pane = 303, kind = "agent", title = "OMP cmd", tab = 1 },
+            { pane = 304, kind = "agent", title = "Copilot", tab = 1 },
+            { pane = 305, kind = "agent", title = "Custom", tab = 1 },
+        },
+        agents = {
+            { pane = 301, state = "working", command = "/opt/homebrew/bin/agy" },
+            { pane = 302, state = "idle", model = "Neon" },
+            { pane = 303, state = "idle", command = "omp" },
+            { pane = 304, state = "idle", command = "copilot" },
+            { pane = 305, state = "idle", command = "my-custom-agent" },
+        },
+        tabs = { { id = 1, session = 1, name = "Agents" } },
+        sessions = { { id = 1, name = "Main", current = true } },
+    })
+    local iconByPane = index(iconBuilt)
+    eq(iconByPane[301].icon, "provider-google-antigravity", "agy command uses Antigravity icon")
+    eq(iconByPane[302].icon, "provider-google-antigravity", "Antigravity model without command uses Antigravity icon")
+    eq(iconByPane[303].icon, "app-omp", "explicit omp command uses omp icon")
+    eq(iconByPane[304].icon, "provider-github-copilot", "copilot command uses Copilot icon")
+    eq(iconByPane[305].icon, "sparkle", "unknown custom agent uses generic sparkle icon")
+
+    -- Native non-terminal blocks (git/file/browser) expose kindBadge & searchable kind/path;
+    -- PATH entries containing codex.system do not misclassify other commands as codex.
+    local nativeBuilt = view.build({
+        panes = {
+            { pane = 401, kind = "git", title = "my-repo", cwd = "/work/my-repo", path = "/work/my-repo", tab = 1 },
+            { pane = 402, kind = "file", title = "README.md", path = "/work/my-repo/README.md", tab = 1 },
+            { pane = 403, kind = "browser", title = "Docs", url = "https://example.com", tab = 1 },
+            { pane = 404, kind = "agent", title = "lazygit", tab = 1 },
+        },
+        agents = {
+            { pane = 404, state = "working", command = "exec /usr/bin/env PATH='/var/run/com.apple.security.cryptexd/codex.system/bootstrap' '/opt/homebrew/bin/lazygit'" },
+        },
+        tabs = { { id = 1, session = 1, name = "Native" } },
+        sessions = { { id = 1, name = "Main", current = true } },
+    })
+    local nativeByPane = index(nativeBuilt)
+    eq(nativeByPane[401].kindBadge, "Git", "git block exposes Git kindBadge")
+    eq(contains(nativeByPane[401].searchText, "git"), true, "git block is searchable by kind 'git'")
+    eq(nativeByPane[402].kindBadge, "文件", "file block exposes 文件 kindBadge")
+    eq(contains(nativeByPane[402].searchText, "file"), true, "file block is searchable by kind 'file'")
+    eq(contains(nativeByPane[402].searchText, "readme.md"), true, "file block is searchable by path")
+    eq(nativeByPane[403].kindBadge, "浏览器", "browser block exposes 浏览器 kindBadge")
+    eq(nativeByPane[404].icon, "sparkle", "PATH containing codex.system does not misclassify lazygit as app-codex")
     eq(byPane[1].current, true, "focused pane is marked current")
 
-    -- Break at the field boundary, never at punctuation inside the source title.
+    -- Source title punctuation remains intact; metadata stays in structured fields (no picker newline hack).
     local splitPane = {
         pane = 80, kind = "terminal", title = "标题·内部片段 ▣source",
         tab = 81, cwd = "/work/project",
@@ -95,18 +147,16 @@ return function(view, eq)
         tabs = { { id = 81, name = "Demo tab" } },
         branches = { ["/work/project"] = "feature/branch" },
     }
-    local splitLabel = view.build(splitOpts)[1].label
-    eq(splitLabel:find("\n", 1, true), #splitPane.title + 1,
-        "metadata starts after the complete source title")
-    eq(select(2, splitLabel:gsub("\n", "")), 1, "one field boundary creates exactly two lines")
-    splitOpts.tabs = {}
-    splitLabel = view.build(splitOpts)[1].label
-    eq(splitLabel:find("\n", 1, true), #splitPane.title + 1,
-        "missing tab still starts remaining metadata on the second line")
+    local splitItem = view.build(splitOpts)[1]
+    eq(splitItem.title, splitPane.title, "source title punctuation remains unchanged")
+    eq(splitItem.branch, "feature/branch", "branch metadata stays separate from title")
+    eq(splitItem.cwd, "project", "directory metadata stays separate from title")
+    eq(splitItem.label:find("\n", 1, true), nil, "picker newline hack is removed")
     splitPane.cwd = nil
-    splitLabel = view.build(splitOpts)[1].label
-    eq(splitLabel:find("\n", 1, true), nil, "no metadata creates no empty second line")
-    eq(splitLabel, splitPane.title, "source title punctuation remains unchanged")
+    local noMetaItem = view.build(splitOpts)[1]
+    eq(noMetaItem.cwd, nil, "missing cwd yields nil structured field")
+    eq(noMetaItem.branch, nil, "missing cwd has no branch")
+    eq(noMetaItem.label, splitPane.title, "no metadata keeps plain source title")
 
     -- A second host names hosts on every known row and keeps ambiguity explicit.
     opts.hosts[#opts.hosts + 1] = { id = "remote", kind = "remote", state = "connected",
@@ -214,7 +264,7 @@ return function(view, eq)
     eq(groupedByPane[107].group, "No tab", "unknown location has an explicit independent heading")
     eq(groupedByPane[108].label ~= groupedByPane[109].label, true, "same-group duplicate labels are disambiguated")
     eq(contains(groupedByPane[110].label, "·#"), false, "same label in another group is not needlessly disambiguated")
-    eq(string.match(groupedByPane[104].label, "^[^\n]+"), "Build", "source title matching tab name is preserved")
+    eq(groupedByPane[104].title, "Build", "source title matching tab name is preserved")
     local identityHeadings = {
         groupedByPane[101].group, groupedByPane[104].group, groupedByPane[105].group,
         groupedByPane[112].group, groupedByPane[111].group,
@@ -276,7 +326,9 @@ return function(view, eq)
     end
     eq(iconFor("/bin/codex"), "app-codex", "codex icon mapping")
     eq(iconFor("/bin/hermes"), "app-hermes", "hermes icon mapping")
-    eq(iconFor(nil), "app-omp", "unknown Agent command icon fallback")
+    eq(iconFor("/opt/homebrew/bin/agy"), "provider-google-antigravity", "agy icon mapping")
+    eq(iconFor("omp"), "app-omp", "omp icon mapping")
+    eq(iconFor(nil), "sparkle", "unknown Agent command icon fallback")
     eq(view.build({ panes = {
         { pane = 71, kind = "terminal", running = { line = "working", ms = 12 } },
     } })[1].detail, "working", "running record means terminal is running")
@@ -358,4 +410,46 @@ return function(view, eq)
     local remoteItems = index(view.build(remoteOpts))
     eq(contains(remoteItems[91].label, "douyu-erp"), true, "local pane shows its project")
     eq(contains(remoteItems[92].label, "douyu-erp"), false, "remote pane never inherits a local project")
+
+    -- Kiku Bar v2: Pane ID 精确格式、反搜、模型精简、MRU 默认聚焦与协作引用
+    local v2Opts = {
+        panes = {
+            {
+                pane = 2040109465647, kind = "agent", title = "Kiku 重构", cwd = "/Users/me/tern-kiku-plugin",
+                tab = 1, alert = true,
+            },
+            {
+                pane = 3547642986542, kind = "terminal", title = "zsh", cwd = "/Users/me/tern-kiku-plugin",
+                tab = 1, busy = true, running = { line = "python3 tests/bar_native.py", ms = 18400 },
+            },
+        },
+        agents = {
+            {
+                pane = 2040109465647, state = "waiting_input", command = "/usr/bin/claude",
+                model = "anthropic/claude-opus-5.5", last_message = "是否继续迁移？",
+            },
+        },
+        tabs = { { id = 1, session = 10, name = "Dev", color = "purple", position = 1 } },
+        sessions = { { id = 10, name = "Personal", current = true } },
+        hosts = { { id = "local", kind = "local", current = true, panes = { 2040109465647, 3547642986542 } } },
+        branches = { ["/Users/me/tern-kiku-plugin"] = "main" },
+        focusedPane = 3547642986542,
+    }
+    local v2Items = view.build(v2Opts)
+    local v2ByPane = index(v2Items)
+    eq(v2ByPane[2040109465647].paneText, "2040109465647", "13-digit pane id formats cleanly without scientific notation")
+    eq(contains(v2ByPane[2040109465647].searchText, "2040109465647"), true, "pane id is searchable")
+    eq(v2ByPane[2040109465647].model, "Opus", "agent model compacts cleanly")
+    eq(v2ByPane[2040109465647].tabColor, "purple", "tab color carries through")
+    eq(v2ByPane[2040109465647].alert, true, "pane alert carries through")
+    eq(v2ByPane[3547642986542].runningSec, 18, "running ms converts to whole seconds")
+    eq(v2ByPane[3547642986542].runningLine, "python3 tests/bar_native.py", "running command preserved")
+    eq(view.pickDefaultId(v2Items, { 3547642986542, 2040109465647 }, 3547642986542),
+        v2ByPane[3547642986542].id, "default selection focuses the currently active pane")
+    eq(view.pickDefaultId(v2Items, { 2040109465647 }, nil),
+        v2ByPane[3547642986542].id, "falls back to item.current when focusedPane argument is nil")
+    local ref = view.formatCollabRef(v2ByPane[2040109465647])
+    eq(contains(ref, "Tern pane 2040109465647"), true, "collab ref contains exact pane id")
+    eq(contains(ref, "Opus"), true, "collab ref contains model")
+    eq(contains(ref, "branch: main"), true, "collab ref contains branch")
 end

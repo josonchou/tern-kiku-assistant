@@ -5,11 +5,15 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from modal_helpers import (
+    click_in_dialog, dismiss_error_alerts, find_dialog, wait_dialog, wait_dialog_closed,
+)
+
 
 def _select_worktree(h, target, action="打开／切换", candidate=None):
-    # Carly's real pane query/close clears the previous operation's toast.
-    # Isolate before starting; never query Lua while waiting for a new error.
+    # Clear any previous persistent error banner before starting a new action.
     h.lua_json("cx.session:panes()")
+    dismiss_error_alerts(h)
     h.wait_for(
         lambda state: not _has_error_alert(h.ctl("tree")),
         "previous management error notification is no longer visible",
@@ -20,12 +24,8 @@ def _select_worktree(h, target, action="打开／切换", candidate=None):
     listing = h.picker(selected=str(target))
     assert str(target) in (listing["selected"] or ""), listing
     h.ctl("picker enter")
-    h.picker(selected="打开／切换")
-    if action != "打开／切换":
-        h.type_text(action)
-    selected_action = h.picker(selected=action)
-    assert action in (selected_action["selected"] or ""), selected_action
-    h.ctl("picker enter")
+    wait_dialog(h, "管理 Git worktree", action)
+    click_in_dialog(h, action)
     if candidate:
         picker = _candidate_picker(h)
         h.type_text(candidate)
@@ -59,8 +59,12 @@ def _has_error_alert(node):
 
 
 def _wait_management_rejection(h):
+    def rejected(state):
+        tree = h.ctl("tree")
+        return not state["picker"] and find_dialog(tree) is None and _has_error_alert(tree)
+
     return h.wait_for(
-        lambda state: not state["picker"] and _has_error_alert(h.ctl("tree")),
+        rejected,
         "management rejects the completed operation with a visible error alert",
     )
 
@@ -86,14 +90,18 @@ def _tab_id_for_cwd(h, cwd):
     return matches[0]["id"]
 
 
-def _wait_pane(h, pane_id, field, value, description, picker=False):
+def _wait_pane(h, pane_id, field, value, description, picker=False, dialog=False):
     expression = (
         f"(function() local pane = cx.session:pane({pane_id}); "
         f"return pane ~= nil and pane.{field} == {json.dumps(value, ensure_ascii=False)} end)()"
     )
 
     def ready(state):
-        return bool(state["picker"]) == picker and h.lua_json(expression) is True
+        if bool(state["picker"]) != picker:
+            return False
+        if dialog and find_dialog(h.ctl("tree")) is None:
+            return False
+        return h.lua_json(expression) is True
 
     return h.wait_for(ready, description)
 
@@ -262,17 +270,15 @@ def run_current_tab_scenario(h):
     pure_pane = h.lua_json(f"cx.session:layout({pure_tab}).root.pane")
     _wait_pane(h, pure_pane, "at_prompt", True, "pure target pane is idle")
     _select_worktree(h, target, action="关闭工作环境", candidate="native-pure-close")
-    h.picker(selected="取消")
-    h.type_text("确认关闭")
-    h.picker(selected="确认关闭")
+    wait_dialog(h, "确认关闭工作环境", "取消")
     h.lua(
         f"cx:run({pure_pane}, "
         + json.dumps("cd " + shlex.quote(str(repo)) + "\r", ensure_ascii=False)
         + "); return true"
     )
-    _wait_pane(h, pure_pane, "cwd", str(repo), "Git identity changes during confirmation", picker=True)
-    h.picker(selected="确认关闭")
-    h.ctl("picker enter")
+    _wait_pane(h, pure_pane, "cwd", str(repo), "Git identity changes during confirmation", dialog=True)
+    session_id = h.lua_json("cx.sessions:current().id")
+    click_in_dialog(h, f"确认关闭 · session {session_id} · tab {pure_tab}")
     _wait_management_rejection(h)
     assert h.state()["focused"]["id"] == pure_pane, "Rejected close changed the focused pane"
     assert h.lua_json(f"cx.session:pane({pure_pane}) ~= nil") is True
@@ -287,12 +293,10 @@ def run_current_tab_scenario(h):
     h.record("native confirmation rejects a pane whose worktree identity changed")
     before_close_registrations = h.git("worktree", "list", "--porcelain")
     _select_worktree(h, target, action="关闭工作环境", candidate="native-pure-close")
-    h.picker(selected="取消")
-    h.type_text("确认关闭")
-    h.picker(selected="确认关闭")
-    h.ctl("picker enter")
+    wait_dialog(h, "确认关闭工作环境", "取消")
+    click_in_dialog(h, f"确认关闭 · session {session_id} · tab {pure_tab}")
     h.wait_for(
-        lambda state: not state["picker"] and pure_tab not in _tab_ids(h),
+        lambda state: find_dialog(h.ctl("tree")) is None and pure_tab not in _tab_ids(h),
         "confirmed pure worktree tab closes",
     )
     assert h.lua_json(f"cx.session:pane({pure_pane}) == nil") is True
@@ -480,9 +484,9 @@ def run(h):
     h.type_text(str(target))
     h.picker(selected=str(target))
     h.ctl("picker enter")
-    h.picker(selected="打开／切换")
-    h.ctl("picker esc")
-    h.wait_for(lambda s: not s["picker"], "cancel management actions")
+    wait_dialog(h, "管理 Git worktree", "打开／切换")
+    h.ctl("key escape")
+    wait_dialog_closed(h, "cancel management actions")
     assert len(h.state()["tabs"]) == before_tabs
     assert h.git("worktree", "list", "--porcelain") == before_git
     h.record("cancelling worktree selection or action preserves tabs and Git state")
@@ -667,15 +671,11 @@ def run(h):
         + json.dumps(str(close_target), ensure_ascii=False) + "}).id"
     ))
     _select_worktree(h, close_target, action="关闭工作环境", candidate=close_branch)
-    h.picker(selected="取消")
-    view_label = (
-        f"查看 pane {terminal['pane']} · {terminal['kind']} · "
+    pane_summary = (
+        f"pane {terminal['pane']} · {terminal['kind']} · "
         + ("floating" if terminal.get("floating") else "tiled")
     )
-    h.type_text(view_label)
-    h.picker(selected=view_label)
-    h.ctl("picker enter")
-    h.picker("prompt")
+    wait_dialog(h, "确认关闭工作环境", pane_summary, str(close_target))
     h.ctl("shot management-close-pane")
     raced_pane = int(h.lua(
         f"return cx.layout:split({terminal['pane']}, 'right', {{cwd="
@@ -683,14 +683,9 @@ def run(h):
     ))
     _wait_pane(
         h, raced_pane, "at_prompt", True,
-        "new pane reaches its prompt while preview remains open", picker=True,
+        "new pane reaches its prompt while close confirmation remains open", dialog=True,
     )
-    h.type_text("preview-only input")
-    h.ctl("picker enter")
-    h.picker(selected="取消")
-    h.type_text("确认关闭")
-    h.picker(selected="确认关闭")
-    h.ctl("picker enter")
+    click_in_dialog(h, f"确认关闭 · session {primary['session']} · tab {target_tab}")
     _wait_management_rejection(h)
     assert target_tab in _tab_ids(h)
     assert raced_pane in _pane_ids(h)
@@ -699,7 +694,7 @@ def run(h):
     assert h.lua_json(f"cx.session:pane({raced_pane}) == nil") is True
     h.lua(f"cx.layout:focus({terminal['pane']}); return true")
     _select_worktree(h, close_target, action="关闭工作环境", candidate=close_branch)
-    h.picker(selected="取消")
+    wait_dialog(h, "确认关闭工作环境", "取消")
     h.lua(
         f"cx:run({terminal['pane']}, "
         + json.dumps("sleep 30\r")
@@ -707,11 +702,9 @@ def run(h):
     )
     _wait_pane(
         h, terminal["pane"], "busy", True,
-        "command starts while close confirmation is open", picker=True,
+        "command starts while close confirmation is open", dialog=True,
     )
-    h.type_text("确认关闭")
-    h.picker(selected="确认关闭")
-    h.ctl("picker enter")
+    click_in_dialog(h, f"确认关闭 · session {primary['session']} · tab {target_tab}")
     _wait_management_rejection(h)
     assert h.lua_json(
         f"cx.session:pane({terminal['pane']}) ~= nil "
@@ -741,22 +734,20 @@ def run(h):
     _select_worktree(
         h, close_target, action="关闭工作环境", candidate=close_branch
     )
-    h.picker(selected="取消")
-    h.ctl("picker enter")
-    h.wait_for(lambda s: not s["picker"], "cancel confirmation preserves target environment")
+    wait_dialog(h, "确认关闭工作环境", "取消")
+    h.ctl("key enter")
+    wait_dialog_closed(h, "cancel confirmation preserves target environment")
     assert target_tab in _tab_ids(h)
     assert h.git("worktree", "list", "--porcelain") == close_registered
     _select_worktree(
         h, close_target, action="关闭工作环境", candidate=close_branch
     )
-    h.picker(selected="取消")
+    wait_dialog(h, "确认关闭工作环境", "取消")
     h.ctl("shot management-close-confirm")
     assert target_tab in _tab_ids(h)
-    h.type_text("确认关闭")
-    h.picker(selected="确认关闭")
-    h.ctl("picker enter")
+    click_in_dialog(h, f"确认关闭 · session {source_session} · tab {target_tab}")
     h.wait_for(
-        lambda s: not s["picker"] and target_tab not in _tab_ids(h),
+        lambda s: find_dialog(h.ctl("tree")) is None and target_tab not in _tab_ids(h),
         "confirmed target work environment closes",
     )
     tabs_after = h.lua_json("cx.session:tabs()")

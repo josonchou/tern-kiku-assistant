@@ -78,23 +78,19 @@ return function(bar, view, tools, tern, eq, truth)
             toast = function(_, kind, title, detail)
                 table.insert(state.toasts, { kind, title, detail })
             end,
-            pick = function(_, options)
-                if state.failPick then error("pick failed") end
-                table.insert(state.calls, { "pick", options })
-                state.picker = options
-                return { next = function(_, callback)
-                    if state.failNext then error("next failed") end
-                    state.callback = callback
-                end }
-            end,
         }
         return cx
     end
     local function select(cx, paneId)
         local chosen
-        for _, item in ipairs(state.picker.items) do if item.pane == paneId then chosen = item end end
-        assert(chosen, "missing picker item " .. tostring(paneId))
-        state.callback(chosen, nil, cx)
+        for _, item in ipairs(state.mount.model.items) do
+            if item.pane == paneId then chosen = item end
+        end
+        assert(chosen, "missing modal item " .. tostring(paneId))
+        state.mount.event({ key = "bar", ev = "select", value = tostring(chosen.id) }, cx)
+    end
+    local function cancel(cx)
+        state.mount.event({ key = "bar", ev = "cancel", value = "" }, cx)
     end
     local function count(name)
         local n = 0
@@ -103,6 +99,18 @@ return function(bar, view, tools, tern, eq, truth)
     end
     local function clearCalls() state.calls = {}; state.toasts = {} end
 
+    tern.ui = {
+        mount = function(id, spec)
+            if state.failMount then error("mount failed") end
+            table.insert(state.calls, { "mount", id, spec })
+            state.mount = spec
+        end,
+        unmount = function(id)
+            table.insert(state.calls, { "unmount", id })
+            state.mount = nil
+            return true
+        end,
+    }
     tern.fs = {
         exists = function(path) return state.files[path] ~= nil end,
         read = function(path)
@@ -118,46 +126,46 @@ return function(bar, view, tools, tern, eq, truth)
     local command = commands.kiku_bar
     local cx = setup()
     command.run(cx)
-    truth(#state.picker.items == 3, "all connected panes offered")
+    truth(#state.mount.model.items == 3, "all connected panes offered")
 
-    local picksBefore = count("pick")
+    local mountsBefore = count("mount")
     bar.open(cx)
-    eq(count("pick"), picksBefore, "single flight avoids second picker")
+    eq(count("mount"), mountsBefore, "single flight avoids second modal")
     eq(state.toasts[1][1], "info", "duplicate opening reports without navigating")
-    state.callback(nil, nil, cx)
+    cancel(cx)
     clearCalls()
     bar.open(cx)
-    eq(count("pick"), 1, "cancel releases single flight")
-    state.callback(nil, nil, cx)
-    state.callback = nil
+    eq(count("mount"), 1, "cancel releases single flight")
+    cancel(cx)
 
     -- Focus within another session switches session before focus, without host switch.
     command.run(cx)
     clearCalls()
     select(cx, 2)
-    eq(state.calls[1][1], "session", "session switches before focusing")
-    eq(state.calls[2][1], "focus", "target focused after session switch")
-    eq(state.calls[2][2], 2, "focus uses current pane identity")
+    eq(state.calls[1][1], "unmount", "modal unmounts before navigating")
+    eq(state.calls[2][1], "session", "session switches before focusing")
+    eq(state.calls[3][1], "focus", "target focused after session switch")
+    eq(state.calls[3][2], 2, "focus uses current pane identity")
 
     -- Cancel and missing config have no navigation side effects.
     cx = setup()
     command.run(cx)
     clearCalls()
-    state.callback(nil, nil, cx)
+    cancel(cx)
     eq(count("host") + count("session") + count("focus") + count("unpark"), 0, "cancel has no side effects")
     local badCommands = {}
     tern.command = function(item) badCommands[item.id] = item end
     bar.register({ barKeybinding = "" }, "bad config")
     eq(#badCommands.kiku_bar.keys, 0, "empty key disables binding")
-    state.picker = nil
+    state.mount = nil
     badCommands.kiku_bar.run(cx)
     eq(state.toasts[#state.toasts][1], "error", "config error is reported")
-    eq(state.picker, nil, "config error does not open picker")
+    eq(state.mount, nil, "config error does not mount modal")
 
-    -- Empty candidate result tells user and never passes empty items to native picker.
+    -- Empty candidate result tells user and never mounts empty modal.
     cx = setup({ panes = {}, hosts = {} })
     bar.open(cx)
-    eq(count("pick"), 0, "empty candidates do not call picker")
+    eq(count("mount"), 0, "empty candidates do not mount modal")
     eq(state.toasts[1][1], "info", "empty candidates are reported")
 
     -- Pane disappearance and host reassignment invalidate the selected snapshot.
@@ -193,16 +201,17 @@ return function(bar, view, tools, tern, eq, truth)
     bar.open(cx)
     clearCalls()
     select(cx, 3)
-    eq(state.calls[1][1], "host", "host switches before session/focus")
-    eq(state.calls[2][1], "session", "session switches after host")
-    eq(state.calls[3][1], "focus", "focus follows host and session")
+    eq(state.calls[1][1], "unmount", "modal unmounts first")
+    eq(state.calls[2][1], "host", "host switches before session/focus")
+    eq(state.calls[3][1], "session", "session switches after host")
+    eq(state.calls[4][1], "focus", "focus follows host and session")
     cx = setup()
     bar.open(cx)
     state.panes[2].tab = 100
     clearCalls()
     select(cx, 2)
     eq(count("session"), 0, "same-pane session migration follows current position")
-    eq(state.calls[1][1], "focus", "migrated pane is focused in new position")
+    eq(state.calls[2][1], "focus", "migrated pane is focused in new position")
 
     -- Snapshot state changes are detected in both directions for parked panes.
     cx = setup()
@@ -233,8 +242,9 @@ return function(bar, view, tools, tern, eq, truth)
     bar.open(cx)
     clearCalls()
     select(cx, 2)
-    eq(state.calls[1][1], "unpark", "unmanaged parked pane uses native unpark")
-    eq(state.calls[2][1], "focus", "unpark focuses only when needed")
+    eq(state.calls[1][1], "unmount", "modal unmounts before native unpark")
+    eq(state.calls[2][1], "unpark", "unmanaged parked pane uses native unpark")
+    eq(state.calls[3][1], "focus", "unpark focuses only when needed")
 
     local restoreCalls = 0
     tools.restoreSelected = function(_, pane)
@@ -292,8 +302,9 @@ return function(bar, view, tools, tern, eq, truth)
     clearCalls()
     select(cx, 3)
     eq(restoreCalls, restoreCountBeforeRemote, "remote parked pane bypasses local tool registry")
-    eq(state.calls[1][1], "host", "remote parked pane switches host before unpark")
-    eq(state.calls[2][1], "unpark", "remote parked pane uses native unpark")
+    eq(state.calls[1][1], "unmount", "modal unmounts before remote unpark")
+    eq(state.calls[2][1], "host", "remote parked pane switches host before unpark")
+    eq(state.calls[3][1], "unpark", "remote parked pane uses native unpark")
 
     cx = setup({ panes = {
         { pane = 1, kind = "terminal", tab = 100 },
@@ -312,56 +323,46 @@ return function(bar, view, tools, tern, eq, truth)
     state.fail = "session"
     clearCalls()
     select(cx, 2)
-    eq(state.calls[1][1], "session", "failed session is attempted")
+    eq(state.calls[2][1], "session", "failed session is attempted")
     eq(count("focus"), 0, "failure stops before focus")
     eq(state.toasts[#state.toasts][1], "error", "partial failure is reported")
 
-    -- Callback error and exception release the picker flight for another invocation.
+    -- Modal failure and exception release the single-flight lock for another invocation.
     cx = setup()
     bar.open(cx)
-    state.callback(nil, "picker failed", cx)
+    state.mount.closed("failed", "ui failed", cx)
     clearCalls()
     bar.open(cx)
-    eq(count("pick"), 1, "picker error releases single flight")
-    state.callback(nil, nil, cx)
+    eq(count("mount"), 1, "modal failure releases single flight")
+    cancel(cx)
     cx = setup()
     bar.open(cx)
     state.fail = "focus"
     select(cx, 1)
     clearCalls()
     bar.open(cx)
-    eq(count("pick"), 1, "navigation exception releases single flight")
-    state.callback(nil, nil, cx)
+    eq(count("mount"), 1, "navigation exception releases single flight")
+    cancel(cx)
 
     cx = setup()
     state.failCollect = true
     bar.open(cx)
-    eq(count("pick"), 0, "snapshot failure does not open picker")
+    eq(count("mount"), 0, "snapshot failure does not mount modal")
     state.failCollect = false
     clearCalls()
     bar.open(cx)
-    eq(count("pick"), 1, "snapshot failure releases single flight")
-    state.callback(nil, nil, cx)
+    eq(count("mount"), 1, "snapshot failure releases single flight")
+    cancel(cx)
 
     cx = setup()
-    state.failPick = true
+    state.failMount = true
     bar.open(cx)
-    eq(count("pick"), 0, "pick exception is reported without a picker")
-    state.failPick = false
+    eq(count("mount"), 0, "mount exception is reported without a modal")
+    state.failMount = false
     clearCalls()
     bar.open(cx)
-    eq(count("pick"), 1, "pick exception releases single flight")
-    state.callback(nil, nil, cx)
-
-    cx = setup()
-    state.failNext = true
-    bar.open(cx)
-    eq(count("pick"), 1, "next exception follows picker creation")
-    state.failNext = false
-    clearCalls()
-    bar.open(cx)
-    eq(count("pick"), 1, "next exception releases single flight")
-    state.callback(nil, nil, cx)
+    eq(count("mount"), 1, "mount exception releases single flight")
+    cancel(cx)
 
     -- Linked worktrees resolve the project from the main worktree directory.
     cx = setup({
@@ -373,13 +374,12 @@ return function(bar, view, tools, tern, eq, truth)
         repos = { ["/repo/feature/src"] = { root = "/repo/feature", branch = "feature/x" } },
     })
     bar.open(cx)
-    eq(#state.picker.items, 1, "one linked worktree pane offered")
-    local linked = state.picker.items[1].label
-    truth(linked:find("src", 1, true) and linked:find("main", 1, true),
-        "linked worktree shows its directory and shared project name")
-    eq(linked:find("src", 1, true) < linked:find("main", 1, true), true,
-        "project name follows the worktree directory")
-    state.callback(nil, nil, cx)
+    eq(#state.mount.model.items, 1, "one linked worktree pane offered")
+    local linked = state.mount.model.items[1]
+    eq(linked.cwd, "src", "linked worktree exposes its directory")
+    eq(linked.project, "main", "linked worktree exposes its shared project name")
+    eq(linked.branch, "feature/x", "linked worktree exposes its branch")
+    cancel(cx)
 
     -- The main worktree already names the project, so it is not repeated.
     cx = setup({
@@ -388,10 +388,10 @@ return function(bar, view, tools, tern, eq, truth)
         repos = { ["/repo/main"] = { root = "/repo/main", branch = "trunk" } },
     })
     bar.open(cx)
-    local mainLabel, mainCount = state.picker.items[1].label, 0
-    for _ in mainLabel:gmatch("main") do mainCount += 1 end
-    eq(mainCount, 1, "main worktree shows the project name once")
-    state.callback(nil, nil, cx)
+    local mainItem = state.mount.model.items[1]
+    eq(mainItem.cwd, "main", "main worktree keeps its directory name")
+    eq(mainItem.project, nil, "main worktree does not duplicate its project name")
+    cancel(cx)
 
     -- A directory outside Git keeps its directory-only metadata.
     cx = setup({
@@ -399,10 +399,11 @@ return function(bar, view, tools, tern, eq, truth)
         hosts = { { id = "local", kind = "local", current = true, panes = { 1 } } },
     })
     bar.open(cx)
-    local plainLabel = state.picker.items[1].label
-    eq(plainLabel:find("\n", 1, true) ~= nil and plainLabel:find("·", 1, true) == nil, true,
-        "non-Git directory gains no project name")
-    state.callback(nil, nil, cx)
+    local plainItem = state.mount.model.items[1]
+    eq(plainItem.cwd, "plain", "non-Git directory keeps cwd")
+    eq(plainItem.project, nil, "non-Git directory gains no project name")
+    eq(plainItem.branch, nil, "non-Git directory gains no branch")
+    cancel(cx)
 
     -- A gitdir outside a worktrees directory (a submodule) is its own project.
     cx = setup({
@@ -411,9 +412,10 @@ return function(bar, view, tools, tern, eq, truth)
         repos = { ["/repo/lib/src"] = { root = "/repo/lib", branch = "trunk" } },
     })
     bar.open(cx)
-    truth(state.picker.items[1].label:find("src  ·  lib", 1, true),
-        "submodule resolves its own repository directory")
-    state.callback(nil, nil, cx)
+    local subItem = state.mount.model.items[1]
+    eq(subItem.cwd, "src", "submodule keeps cwd")
+    eq(subItem.project, "lib", "submodule resolves its own repository directory")
+    cancel(cx)
 
     -- A relative gitdir pointer is normalized before naming the main worktree.
     cx = setup({
@@ -424,8 +426,7 @@ return function(bar, view, tools, tern, eq, truth)
         repos = { ["/repo/main/wt/feature"] = { root = "/repo/main/wt/feature", branch = "trunk" } },
     })
     bar.open(cx)
-    local relative = state.picker.items[1].label
-    truth(relative:find("main", 1, true) and not relative:find("..", 1, true),
-        "relative gitdir resolves to the main worktree directory")
-    state.callback(nil, nil, cx)
+    local relative = state.mount.model.items[1]
+    eq(relative.project, "main", "relative gitdir resolves to the main worktree directory")
+    cancel(cx)
 end

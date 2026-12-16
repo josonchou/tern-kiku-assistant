@@ -8,6 +8,8 @@ import signal
 import stat
 from pathlib import Path
 
+from modal_helpers import click_in_dialog, wait_dialog, wait_dialog_closed
+
 
 def lazygit_launches(log):
     if not log.exists():
@@ -122,19 +124,15 @@ def run_containing_repository(h, keybinding, lazygit_log):
     assert len(lazygit_launches(lazygit_log)) == launch_count + 1
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "containing-repository lazygit opens end confirmation")
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state.get("picker"),
-               "canceling containing-repository end confirmation keeps its tool")
+    wait_dialog(h, "确认结束当前工具？", "取消", "结束此窗格")
+    h.ctl("key escape")
+    wait_dialog_closed(h, "canceling containing-repository end confirmation keeps its tool")
     assert process_alive(pid)
     assert h.lua_json(f"cx.session:pane({pane_id})") is not None
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "containing-repository lazygit end confirmation reopens")
-    h.ctl("picker down")
-    h.ctl("picker enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(lambda _: not process_alive(pid),
                "confirming containing-repository lazygit end exits its process")
     h.wait_for(lambda _: h.lua_json(f"cx.session:pane({pane_id})") is None,
@@ -445,10 +443,8 @@ def run(h):
     h.lua(f"cx.layout:focus({failure_pane}); return true")
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "failed lazygit still asks before ending")
-    h.ctl("picker down 1")
-    h.ctl("key enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(lambda _: h.lua_json(f"cx.session:pane({failure_pane})") is None,
                "confirmed end closes the failed lazygit pane")
     h.wait_for(lambda _: not failure_bridge.exists(),
@@ -552,9 +548,9 @@ def run(h):
     )
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")), "Shift+Q on lazygit opens the end confirmation")
-    h.ctl("key esc")
-    h.wait_for(lambda state: not state.get("picker"), "canceling the end confirmation closes it")
+    wait_dialog(h, "确认结束当前工具？", "取消", "结束此窗格")
+    h.ctl("key escape")
+    wait_dialog_closed(h, "canceling the end confirmation closes it")
     h.wait_for(
         lambda _: bool((pane := h.lua_json(f"cx.session:pane({dependency_pane})"))
                        and pane.get("parked") is not True and pane.get("exited") is None),
@@ -721,10 +717,8 @@ def run_restart(h):
     )
     h.ctl("key ctrl+b")
     h.ctl("key shift+q")
-    h.wait_for(lambda state: bool(state.get("picker")),
-               "relaunched lazygit asks before ending")
-    h.ctl("picker down 1")
-    h.ctl("key enter")
+    wait_dialog(h, "确认结束当前工具？", "结束此窗格")
+    click_in_dialog(h, "结束此窗格")
     h.wait_for(
         lambda _: h.lua_json(f"cx.session:pane({pane_id})") is None,
         "confirmed end closes the relaunched lazygit pane",

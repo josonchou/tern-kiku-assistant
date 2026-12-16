@@ -4,6 +4,45 @@ local function nonempty(value)
     return type(value) == "string" and value ~= ""
 end
 
+local function formatPaneId(id)
+    if type(id) == "number" then
+        return string.format("%.0f", id)
+    end
+    if id ~= nil then
+        return tostring(id)
+    end
+    return ""
+end
+
+local function shortModelName(model)
+    if not nonempty(model) then return nil end
+    -- 剥离 provider/ 前缀并压缩常见冗长后缀，保证胶囊紧凑
+    local name = model:match("([^/]+)$") or model
+    name = name:gsub("%-preview$", ""):gsub("%-latest$", "")
+    local lower = string.lower(name)
+    if lower:find("neon", 1, true) then return "Neon" end
+    if lower:find("carbon", 1, true) then return "Carbon" end
+    if lower:find("hydrogen", 1, true) then return "Hydrogen" end
+    if lower:find("opus", 1, true) then return "Opus" end
+    if lower:find("sonnet", 1, true) then return "Sonnet" end
+    if lower:find("haiku", 1, true) then return "Haiku" end
+    if lower:find("codex", 1, true) then return "Codex" end
+    if #name > 18 then
+        return name:sub(1, 16) .. "…"
+    end
+    return name
+end
+
+local function trimSnippet(text, maxLen)
+    if not nonempty(text) then return nil end
+    local single = text:gsub("[\r\n]+", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    if single == "" then return nil end
+    if #single > maxLen then
+        return single:sub(1, maxLen - 3) .. "..."
+    end
+    return single
+end
+
 local function basename(value)
     if not nonempty(value) then return "" end
     local trimmed = value:gsub("/+$", "")
@@ -74,18 +113,84 @@ local function statusOf(pane, agent)
     return ""
 end
 
+local function extractExecutable(text)
+    if not nonempty(text) then return "" end
+    local skipExec = true
+    for token in text:gmatch("%S+") do
+        local clean = token:gsub("^['\"]", ""):gsub("['\"]$", "")
+        local base = basename(clean)
+        if skipExec and (base == "exec" or base == "env" or base == "command" or base == "sudo") then
+            -- 继续向后找真正的可执行文件名
+        elseif clean:match("^[A-Za-z_][A-Za-z0-9_]*=") then
+            -- 跳过 KEY=VALUE 环境变量（避免 PATH 里的 codex.system 误判）
+        elseif clean:sub(1, 1) == "-" then
+            -- 跳过 env/sudo 选项
+        else
+            return base
+        end
+    end
+    return ""
+end
+
+local function matchesToken(text, word)
+    local base = extractExecutable(text)
+    if base == "" then return false end
+    return base == word or base:find("^" .. word .. "[%-%._]") ~= nil
+end
+
+local KIND_BADGES = {
+    git = "Git",
+    file = "文件",
+    browser = "浏览器",
+    notebook = "笔记",
+    note = "笔记",
+    database = "数据库",
+    board = "看板",
+    canvas = "画布",
+    workplane = "工作台",
+    procs = "进程",
+    profile = "性能",
+    screen = "屏幕",
+    plugin = "插件",
+    chooser = "新建",
+}
+
 local function paneIcon(pane, agent)
     if agent then
-        local command = nonempty(agent.command) and agent.command:lower() or ""
-        if command:find("claude", 1, true) then return "app-claude" end
-        if command:find("codex", 1, true) then return "app-codex" end
-        if command:find("hermes", 1, true) then return "app-hermes" end
-        return "app-omp"
+        local cmd = nonempty(agent.command) and agent.command:lower() or ""
+        local prog = nonempty(pane.program) and pane.program:lower() or ""
+        local probe = cmd ~= "" and cmd or prog
+        if matchesToken(probe, "claude") then return "app-claude" end
+        if matchesToken(probe, "codex") then return "app-codex" end
+        if matchesToken(probe, "hermes") then return "app-hermes" end
+        if matchesToken(probe, "agy") or matchesToken(probe, "antigravity") then
+            return "provider-google-antigravity"
+        end
+        if matchesToken(probe, "copilot") or matchesToken(probe, "github-copilot") then
+            return "provider-github-copilot"
+        end
+        if matchesToken(probe, "gemini") then return "provider-gemini" end
+        if matchesToken(probe, "opencode") then return "provider-opencode" end
+        if matchesToken(probe, "cursor") then return "provider-cursor" end
+        if matchesToken(probe, "omp") or matchesToken(probe, "pi") then
+            return "app-omp"
+        end
+        if probe == "" and nonempty(agent.model) then
+            local m = agent.model:lower()
+            if m:find("antigravity", 1, true) or m:find("agy", 1, true)
+                or m:find("neon", 1, true) or m:find("carbon", 1, true) or m:find("hydrogen", 1, true) then
+                return "provider-google-antigravity"
+            end
+        end
+        return "sparkle"
     end
     if pane.kind == "terminal" then return "terminal" end
+    if pane.kind == "agent" then return "sparkle" end
     local icons = {
-        git = "branch", file = "file-code", browser = "globe", notebook = "notebook",
-        database = "database", board = "cards", plugin = "puzzle",
+        git = "branch", file = "file-code", browser = "globe", notebook = "file-code",
+        note = "note", database = "database", board = "cards", plugin = "puzzle",
+        canvas = "canvas", workplane = "grid", procs = "activity", profile = "gauge",
+        screen = "monitor", chooser = "plus",
     }
     return icons[pane.kind] or "puzzle"
 end
@@ -123,10 +228,49 @@ local function itemFor(pane, opts, tabs, sessions, agents)
         if agent.state == "waiting_input" then priority = 1
         elseif nonempty(pane.error) or nonempty(agent.delivery_error) then priority = 2 end
     end
+    local runningLine = nil
+    local runningSec = nil
+    if type(pane.running) == "table" then
+        if nonempty(pane.running.line) then
+            runningLine = trimSnippet(pane.running.line, 120)
+        end
+        if type(pane.running.ms) == "number" and pane.running.ms >= 0 then
+            runningSec = math.floor(pane.running.ms / 1000)
+        end
+    end
+    local lastMessage = agent and trimSnippet(agent.last_message, 160) or nil
+    local model = agent and shortModelName(agent.model) or nil
+    local paneKind = "panel"
+    if nonempty(pane.kind) then
+        paneKind = pane.kind
+    elseif agent then
+        paneKind = "agent"
+    end
+    local kindBadge = (not agent and paneKind ~= "terminal" and paneKind ~= "agent") and KIND_BADGES[paneKind] or nil
+    local pathVal = nonempty(pane.path) and pane.path or nil
+    local cwdFullVal = nonempty(pane.cwd) and pane.cwd or pathVal
+    local tabColor = tab and nonempty(tab.color) and tab.color or nil
+    local mruRank = math.huge
+    if type(opts.mruRank) == "table" and paneId ~= nil and type(opts.mruRank[paneId]) == "number" then
+        mruRank = opts.mruRank[paneId]
+    end
     return {
         icon = paneIcon(pane, agent),
         current = opts.focusedPane ~= nil and opts.focusedPane == paneId,
         pane = paneId,
+        paneText = formatPaneId(paneId),
+        kind = paneKind,
+        kindBadge = kindBadge,
+        block = nonempty(pane.block) and pane.block or nil,
+        path = pathVal,
+        model = model,
+        alert = pane.alert == true,
+        tabColor = tabColor,
+        runningLine = runningLine,
+        runningSec = runningSec,
+        lastMessage = lastMessage,
+        url = nonempty(pane.url) and pane.url or nil,
+        cwdFull = cwdFullVal,
         hostId = host and host.id or nil,
         hostKind = host and host.kind or nil,
         sessionId = sessionId,
@@ -134,6 +278,7 @@ local function itemFor(pane, opts, tabs, sessions, agents)
         parked = pane.parked == true,
         priority = priority,
         agent = agent ~= nil,
+        mruRank = mruRank,
         _title = title,
         _groupTitle = groupTitle,
         _host = host and tostring(host.name or host.id) or nil,
@@ -147,22 +292,28 @@ local function itemFor(pane, opts, tabs, sessions, agents)
     }
 end
 
---- Native filtering searches only label; session/tab names belong in group and status in detail.
--- Nerd Font branch U+E0A0 and folder U+F07B.
-local function labelFor(item, hostCount)
+--- Build a plain searchable summary without Nerd Font or picker-newline hacks.
+local function metaParts(item, hostCount)
     local parts = {}
-    if nonempty(item._branch) then parts[#parts + 1] = "" .. item._branch end
-    if nonempty(item._cwd) then parts[#parts + 1] = "" .. item._cwd end
+    if nonempty(item._branch) then parts[#parts + 1] = item._branch end
+    if nonempty(item._cwd) then parts[#parts + 1] = item._cwd end
     -- The main worktree's directory already carries the project name.
     if nonempty(item._project) and item._project ~= item._cwd then
         parts[#parts + 1] = item._project
     end
     if item.parked then parts[#parts + 1] = "parked" end
+    local hostName = nil
     if hostCount > 1 or (hostCount > 0 and item.hostId == nil) then
-        parts[#parts + 1] = item._host or "unknown host"
+        hostName = item._host or "unknown host"
+        parts[#parts + 1] = hostName
     end
+    return parts, hostName
+end
+
+local function labelFor(item, hostCount)
+    local parts = metaParts(item, hostCount)
     if #parts == 0 then return item._title end
-    return item._title .. "\n" .. table.concat(parts, "  ·  ")
+    return item._title .. " · " .. table.concat(parts, " · ")
 end
 
 local function itemLess(a, b)
@@ -202,8 +353,19 @@ function M.build(opts)
     end
 
     for _, item in ipairs(out) do
+        local parts, hostName = metaParts(item, hostCount)
         item.detail = item._status
-        -- Session context is shown once in the group heading, not on every row.
+        item.status = item._status
+        item.title = item._title
+        item.branch = item._branch
+        item.cwd = nonempty(item._cwd) and item._cwd or nil
+        if nonempty(item._project) and item._project ~= item._cwd then
+            item.project = item._project
+        else
+            item.project = nil
+        end
+        item.hostName = hostName
+        item._metaParts = parts
         item._label = labelFor(item, hostCount)
     end
 
@@ -259,26 +421,91 @@ function M.build(opts)
         end
         for _, item in ipairs(group.members) do
             local label = item._label
+            local disambiguator = nil
             if totals[label] > 1 then
                 local base, suffix = label, seen[label] or 0
                 repeat
                     suffix += 1
-                    label = base .. "·#" .. tostring(suffix)
+                    disambiguator = "·#" .. tostring(suffix)
+                    label = base .. disambiguator
                 until not totals[label]
                 seen[base] = suffix
                 -- Counts also reserve original and already assigned labels.
                 totals[label] = 1
             end
+            position += 1
+            item.id = position
             item.label, item.group = label, group.caption
+            item.disambiguator = disambiguator
+            local searchParts = {
+                item.title or "",
+                group.caption or "",
+                item.kind or "",
+                item.kindBadge or "",
+                item.block or "",
+                item.status or "",
+                item.paneText or "",
+                item.paneText ~= "" and ("#" .. item.paneText) or "",
+                item.model or "",
+                item.runningLine or "",
+                item.lastMessage or "",
+                item.url or "",
+                item.path or "",
+                item.cwdFull or "",
+            }
+            for _, part in ipairs(item._metaParts or {}) do
+                searchParts[#searchParts + 1] = part
+            end
+            item.searchText = string.lower(table.concat(searchParts, " "))
             item._title, item._groupTitle, item._host = nil, nil, nil
             item._branch, item._cwd, item._project = nil, nil, nil
-            item._label, item._status = nil, nil
+            item._label, item._status, item._metaParts = nil, nil, nil
             item._hostCurrent, item._sessionCurrent, item._tabPosition = nil, nil, nil
-            position += 1
             out[position] = item
         end
     end
     return out
+end
+
+--- 挑选打开 Kiku Bar（空搜索态）的默认聚焦项：
+--- 始终优先定位到当前正激活的窗格；若不在候选中则回退列表首项。
+function M.pickDefaultId(items, _mruOrder, focusedPane)
+    if type(items) ~= "table" or #items == 0 then
+        return nil
+    end
+    if focusedPane ~= nil then
+        for _, item in ipairs(items) do
+            if item.pane == focusedPane then
+                return item.id
+            end
+        end
+    end
+    for _, item in ipairs(items) do
+        if item.current == true then
+            return item.id
+        end
+    end
+    return items[1].id
+end
+
+--- 生成供多 Agent 协作使用的低 token 结构化窗格引用。
+function M.formatCollabRef(item)
+    if type(item) ~= "table" then return "" end
+    local idText = nonempty(item.paneText) and item.paneText or formatPaneId(item.pane)
+    local meta = {}
+    if nonempty(item.model) then meta[#meta + 1] = item.model end
+    if nonempty(item.title) then meta[#meta + 1] = item.title end
+    if nonempty(item.branch) then meta[#meta + 1] = "branch: " .. item.branch end
+    if nonempty(item.cwdFull) then
+        meta[#meta + 1] = "cwd: " .. item.cwdFull
+    elseif nonempty(item.cwd) then
+        meta[#meta + 1] = "cwd: " .. item.cwd
+    end
+    if nonempty(item.hostName) then meta[#meta + 1] = "host: " .. item.hostName end
+    if #meta == 0 then
+        return "Tern pane " .. idText
+    end
+    return "Tern pane " .. idText .. " (" .. table.concat(meta, " · ") .. ")"
 end
 
 return M

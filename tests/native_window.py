@@ -62,6 +62,8 @@ class NativeWindow:
 
     def _start(self):
         self.config.mkdir()
+        (self.config / "permissions-offered").touch()
+        (self.config / "welcomed").touch()
         self.logs.mkdir()
         self.env = {key: value for key, value in os.environ.items() if not key.startswith("TERN_")}
         self.env.update({"TERN_CONFIG_DIR": str(self.config),

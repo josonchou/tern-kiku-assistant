@@ -4,33 +4,62 @@ import json
 from pathlib import Path
 
 from management import _select_worktree, _wait_management_rejection
+from modal_helpers import click_in_dialog, dialog_text, find_dialog, wait_dialog, wait_dialog_closed
 from removal import _checkout_contents, _registrations, _select_remove
+
+
+def _input_value(dlg):
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("tag") == "input":
+                return node.get("value", "")
+            for child in node.get("children", []):
+                found = walk(child)
+                if found is not None:
+                    return found
+        elif isinstance(node, list):
+            for item in node:
+                found = walk(item)
+                if found is not None:
+                    return found
+        return None
+
+    return walk(dlg)
+
 
 def _begin_dangerous(h, target, source=None):
     _select_remove(h, target, source=source, action="强制移除")
-    preview = h.picker(selected="取消")
-    assert "取消" in (preview["selected"] or ""), preview
-    return preview
+    return wait_dialog(h, "强制移除风险清单", str(target), label="risk review modal")
+
+
+def _continue_dangerous(h):
+    click_in_dialog(h, "继续：输入完整目标路径")
+    dlg, _text = wait_dialog(h, "输入完整目标路径", label="full-path input step")
+    return {"query": _input_value(dlg) or ""}
+
+
+def _cancel_dangerous(h):
+    click_in_dialog(h, "取消")
+    wait_dialog_closed(h, "risk modal closed")
+
+
+def wait_risk_list(h, *needles):
+    _dlg, text = wait_dialog(h, *needles, label="risk modal discloses")
+    return text
 
 
 def _authorize_to_external_confirmation(h, target, source=None):
     _begin_dangerous(h, target, source=source)
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    path_prompt = h.picker("prompt")
+    path_prompt = _continue_dangerous(h)
     assert path_prompt["query"] == "", path_prompt
     h.type_text(str(target))
     h.ctl("key enter")
-    confirmation = h.picker(selected="取消")
-    assert "取消" in (confirmation["selected"] or ""), confirmation
-    return confirmation
+    _dlg, text = wait_dialog(h, "最终确认：强制移除工作树", "取消", "确认无外部使用并强制移除")
+    return text
 
 
 def _confirm_dangerous(h):
-    h.type_text("确认无外部使用并强制移除")
-    h.picker(selected="确认无外部使用并强制移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并强制移除")
 
 
 def _registrations_at(h, repository):
@@ -72,29 +101,20 @@ def run(h):
     assert changed.read_text() == "local content explicitly discarded\n"
 
     # The separate action presents the risk review before any destructive choice.
-    _select_worktree(h, target, action="强制移除")
-    preview = h.picker(selected="取消")
-    assert "取消" in (preview["selected"] or ""), preview
+    _begin_dangerous(h, target)
     assert target.is_dir() and target in _registrations(h)
-    assert "README.md" in json.dumps(h.ctl("tree"), ensure_ascii=False)
+    wait_risk_list(h, "README.md")
     h.ctl("shot dangerous-removal-risk-preview")
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    path_prompt = h.picker("prompt")
+    path_prompt = _continue_dangerous(h)
     assert path_prompt["query"] == "", path_prompt
     h.type_text(str(target))
-    assert h.picker("prompt")["query"] == str(target)
     h.ctl("key enter")
 
-    external = h.picker(selected="取消")
-    assert "取消" in (external["selected"] or ""), external
+    wait_dialog(h, "最终确认：强制移除工作树", "取消", "确认无外部使用并强制移除")
     assert target.is_dir() and target in _registrations(h)
-    h.type_text("确认无外部使用并强制移除")
-    h.picker(selected="确认无外部使用并强制移除")
-    h.ctl("picker enter")
+    _confirm_dangerous(h)
     h.wait_for(
-        lambda state: not state["picker"] and not target.exists()
+        lambda state: find_dialog(h.ctl("tree")) is None and not target.exists()
         and target not in _registrations(h),
         "confirmed dangerous removal deletes only the selected checkout and registration",
     )
@@ -124,77 +144,53 @@ def run(h):
         assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == unchanged_refs
 
     def begin_dangerous():
-        _select_worktree(h, target, action="强制移除")
-        return h.picker(selected="取消")
+        return _begin_dangerous(h, target)
 
-    # Viewing and editing the full path is read-only; it does not authorize removal.
+    # The side list shows the full target path read-only; looking at it or
+    # cancelling does not authorize removal.
     begin_dangerous()
-    h.type_text("查看完整目标路径…")
-    h.picker(selected="查看完整目标路径")
-    h.ctl("picker enter")
-    preview_path = h.picker("prompt")
-    assert preview_path["query"] == str(target), preview_path
-    h.replace_text(str(target) + "-edited")
-    h.ctl("key enter")
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
+    wait_risk_list(h, "强制移除风险清单", str(target))
     assert_retained()
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state["picker"], "cancel risk preview after read-only path view")
+    h.ctl("shot dangerous-removal-read-only-risk-list")
+    assert_retained()
+    _cancel_dangerous(h)
     assert_retained()
 
     # Cancelling the preview and the subsequent empty path prompt are independent.
     begin_dangerous()
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state["picker"], "cancel dangerous risk preview")
+    _cancel_dangerous(h)
     assert_retained()
 
     begin_dangerous()
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    empty_path = h.picker("prompt")
+    empty_path = _continue_dangerous(h)
     assert empty_path["query"] == "", empty_path
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state["picker"], "cancel full-path authorization input")
+    h.ctl("key escape")
+    wait_dialog_closed(h, "cancel full-path authorization input")
     assert_retained()
 
-    # A wrong path can be corrected, but cannot advance to external-use confirmation.
+    # A wrong path can be corrected inline, and cannot advance to external-use confirmation.
     begin_dangerous()
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    assert h.picker("prompt")["query"] == ""
+    assert _continue_dangerous(h)["query"] == ""
     h.type_text(str(target) + "-wrong")
     h.ctl("key enter")
-    h.type_text("重新输入完整路径")
-    correction = h.picker(selected="重新输入完整路径")
-    assert "重新输入完整路径" in (correction["selected"] or ""), correction
+    wait_dialog(h, "输入路径与目标不一致")
     assert_retained()
-    h.ctl("picker enter")
-    retry_path = h.picker("prompt")
-    assert retry_path["query"] == "", retry_path
-    h.type_text(str(target))
+    h.replace_text(str(target))
     h.ctl("key enter")
-    external = h.picker(selected="取消")
-    assert "取消" in (external["selected"] or ""), external
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state["picker"], "cancel final external-use confirmation")
+    wait_dialog(h, "最终确认：强制移除工作树", "取消")
+    h.ctl("key escape")
+    wait_dialog_closed(h, "cancel final external-use confirmation")
     assert_retained()
 
     # A fresh full authorization after all cancellations still works immediately.
     begin_dangerous()
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    assert h.picker("prompt")["query"] == ""
+    assert _continue_dangerous(h)["query"] == ""
     h.type_text(str(target))
     h.ctl("key enter")
-    h.type_text("确认无外部使用并强制移除")
-    h.picker(selected="确认无外部使用并强制移除")
-    h.ctl("picker enter")
+    wait_dialog(h, "最终确认：强制移除工作树", "确认无外部使用并强制移除")
+    _confirm_dangerous(h)
     h.wait_for(
-        lambda state: not state["picker"] and not target.exists()
+        lambda state: find_dialog(h.ctl("tree")) is None and not target.exists()
         and target not in _registrations(h),
         "new dangerous-removal attempt succeeds after prior cancellations",
     )
@@ -234,26 +230,18 @@ def run(h):
         assert _checkout_contents(ignored_target) == ignored_contents[ignored_target]
         assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == ignored_refs
 
-        _select_worktree(h, ignored_target, action="强制移除")
-        preview = h.picker(selected="取消")
-        assert "取消" in (preview["selected"] or ""), preview
-        assert ignored_name in json.dumps(h.ctl("tree"), ensure_ascii=False)
+        _begin_dangerous(h, ignored_target)
+        wait_risk_list(h, ignored_name)
         assert ignored_file.read_bytes() == b"ignored-only local content explicitly discarded\n"
-        h.type_text("继续：输入完整目标路径")
-        h.picker(selected="继续：输入完整目标路径")
-        h.ctl("picker enter")
-        assert h.picker("prompt")["query"] == ""
+        assert _continue_dangerous(h)["query"] == ""
         h.type_text(str(ignored_target))
         h.ctl("key enter")
-        external = h.picker(selected="取消")
-        assert "取消" in (external["selected"] or ""), external
+        wait_dialog(h, "最终确认：强制移除工作树", "取消")
         assert _registrations(h) == ignored_registrations
         assert _checkout_contents(ignored_target) == ignored_contents[ignored_target]
-        h.type_text("确认无外部使用并强制移除")
-        h.picker(selected="确认无外部使用并强制移除")
-        h.ctl("picker enter")
+        _confirm_dangerous(h)
         h.wait_for(
-            lambda state: not state["picker"] and not ignored_target.exists()
+            lambda state: find_dialog(h.ctl("tree")) is None and not ignored_target.exists()
             and ignored_target not in _registrations(h),
             "ignored-only dangerous removal deletes the authorized checkout and registration",
         )
@@ -299,23 +287,15 @@ def run(h):
     assert _checkout_contents(detached_target) == detached_contents[detached_target]
     assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == detached_refs
 
-    _select_worktree(h, detached_target, action="强制移除")
-    preview = h.picker(selected="取消")
-    assert "取消" in (preview["selected"] or ""), preview
-    assert detached_oid in json.dumps(h.ctl("tree"), ensure_ascii=False)
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    assert h.picker("prompt")["query"] == ""
+    _begin_dangerous(h, detached_target)
+    wait_risk_list(h, detached_oid)
+    assert _continue_dangerous(h)["query"] == ""
     h.type_text(str(detached_target))
     h.ctl("key enter")
-    external = h.picker(selected="取消")
-    assert "取消" in (external["selected"] or ""), external
-    h.type_text("确认无外部使用并强制移除")
-    h.picker(selected="确认无外部使用并强制移除")
-    h.ctl("picker enter")
+    wait_dialog(h, "最终确认：强制移除工作树", "取消")
+    _confirm_dangerous(h)
     h.wait_for(
-        lambda state: not state["picker"] and not detached_target.exists()
+        lambda state: find_dialog(h.ctl("tree")) is None and not detached_target.exists()
         and detached_target not in _registrations(h),
         "authorized unprotected detached removal deletes only its checkout and registration",
     )
@@ -365,38 +345,21 @@ def run(h):
     assert {name: (many_target / name).read_bytes() for name in many_files} == many_files
 
     def begin_many_dangerous():
-        _select_worktree(h, many_target, action="强制移除")
-        preview = h.picker(selected="取消")
-        assert "取消" in (preview["selected"] or ""), preview
-        return preview
+        return _begin_dangerous(h, many_target)
 
     begin_many_dangerous()
-    h.ctl("shot dangerous-removal-truncated-risk-preview")
-    h.type_text("a-000-")
-    long_risk = h.picker(selected="a-000-")
-    assert "a-000-" in (long_risk["selected"] or ""), long_risk
-    h.ctl("picker enter")
-    risk_detail = h.picker("prompt")
-    assert long_name in (risk_detail["query"] or ""), risk_detail
-    h.replace_text("edited read-only risk preview")
-    h.ctl("key enter")
-    h.picker()
+    h.ctl("shot dangerous-removal-long-risk-list")
+    wait_risk_list(h, "未跟踪文件", "200", long_name)
     assert {name: (many_target / name).read_bytes() for name in many_files} == many_files
 
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    assert h.picker("prompt")["query"] == ""
+    assert _continue_dangerous(h)["query"] == ""
     h.type_text(str(many_target))
     h.ctl("key enter")
-    external = h.picker(selected="取消")
-    assert "取消" in (external["selected"] or ""), external
+    wait_dialog(h, "最终确认：强制移除工作树", "取消")
     late_name = "zzzz-added-after-risk-preview.txt"
     late_file = many_target / late_name
     late_file.write_bytes(b"added after the complete risk preview\n")
-    h.type_text("确认无外部使用并强制移除")
-    h.picker(selected="确认无外部使用并强制移除")
-    h.ctl("picker enter")
+    _confirm_dangerous(h)
     _wait_management_rejection(h)
     assert many_target.is_dir() and late_file.read_bytes() == b"added after the complete risk preview\n"
     assert {name: (many_target / name).read_bytes() for name in many_files} == many_files
@@ -405,17 +368,13 @@ def run(h):
 
     # After rejecting the stale confirmation, a new complete authorization succeeds.
     begin_many_dangerous()
-    h.type_text("继续：输入完整目标路径")
-    h.picker(selected="继续：输入完整目标路径")
-    h.ctl("picker enter")
-    assert h.picker("prompt")["query"] == ""
+    assert _continue_dangerous(h)["query"] == ""
     h.type_text(str(many_target))
     h.ctl("key enter")
-    h.type_text("确认无外部使用并强制移除")
-    h.picker(selected="确认无外部使用并强制移除")
-    h.ctl("picker enter")
+    wait_dialog(h, "最终确认：强制移除工作树", "确认无外部使用并强制移除")
+    _confirm_dangerous(h)
     h.wait_for(
-        lambda state: not state["picker"] and not many_target.exists()
+        lambda state: find_dialog(h.ctl("tree")) is None and not many_target.exists()
         and many_target not in _registrations(h),
         "fresh authorization removes the complete untracked-only checkout",
     )
@@ -470,11 +429,8 @@ def run(h):
     stale_refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
     assert "prunable" in stale_registrations[stale]
     _select_remove(h, stale, action="清理失效登记")
-    confirmation = h.picker(selected="取消")
-    assert "取消" in (confirmation["selected"] or ""), confirmation
-    h.type_text("确认清理失效登记")
-    h.picker(selected="确认清理失效登记")
-    h.ctl("picker enter")
+    wait_dialog(h, "确认清理失效登记", str(stale), "取消")
+    click_in_dialog(h, "确认清理失效登记")
     h.wait_for(
         lambda _state: stale not in _registrations(h),
         "moved checkout registration is cleaned after confirmation",
@@ -543,9 +499,7 @@ def run(h):
         "return cx.layout:split(" + str(source_pane) + ", 'right', {cwd="
         + json.dumps(str(subdirectory)) + "})"
     ))
-    h.type_text("确认无外部使用并强制移除")
-    h.picker(selected="确认无外部使用并强制移除")
-    h.ctl("picker enter")
+    _confirm_dangerous(h)
     _wait_management_rejection(h)
     assert in_use.is_dir() and subdirectory.is_dir()
     assert h.lua(f"return cx.session:pane({raced_pane}) ~= nil") == "true"
@@ -683,33 +637,15 @@ def run(h):
                 if path.is_dir()
             }
             _begin_dangerous(h, protocol_target)
-            h.type_text(destination_name)
-            h.picker(selected=destination_name)
-            h.ctl("picker enter")
-            destination_preview = h.picker("prompt")
-            assert destination_name in destination_preview["query"], destination_preview
-            h.ctl("key enter")
-            h.picker()
-            # Selecting this explicit row proves that the extra R/C NUL path
-            # was consumed, independently of a copy source's separate M record.
-            h.type_text("原始路径：")
-            original_risk = h.picker(selected="原始路径：")
-            assert original_name in original_risk["selected"], original_risk
-            h.ctl("picker enter")
-            original_preview = h.picker("prompt")
-            assert original_name in original_preview["query"], original_preview
-            h.ctl("key enter")
-            h.picker()
-            h.type_text("继续：输入完整目标路径")
-            h.picker(selected="继续：输入完整目标路径")
-            h.ctl("picker enter")
-            assert h.picker("prompt")["query"] == ""
+            wait_risk_list(h, "重命名／复制原始路径", "1", destination_name, original_name)
+            h.ctl("shot dangerous-removal-" + kind + "-risk-list")
+            assert _continue_dangerous(h)["query"] == ""
             h.type_text(str(protocol_target))
             h.ctl("key enter")
-            h.picker(selected="取消")
+            wait_dialog(h, "最终确认：强制移除工作树", "取消")
             _confirm_dangerous(h)
             h.wait_for(
-                lambda state: not state["picker"] and not protocol_target.exists()
+                lambda state: find_dialog(h.ctl("tree")) is None and not protocol_target.exists()
                 and protocol_target not in _registrations(h),
                 "authorized staged " + kind + " removal preserves other checkouts",
             )

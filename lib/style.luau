@@ -1,54 +1,7 @@
 local M = {}
 
-M.kikuBar = [[
-#pick .tn-pk[aria-label^="Kiku Bar: "] {
-    width: min(800px, calc(100vw - 48px));
-}
-.tn-pk[aria-label^="Kiku Bar: "] .ck-item {
-    --kiku-title-line-height: 21px;
-    position: relative;
-    height: auto;
-    min-height: 42px;
-    /* Reserve the native check slot on every row so detail edges align. */
-    padding: 8px 36px 8px 10px;
-    align-items: flex-start;
-}
-.tn-pk[aria-label^="Kiku Bar: "] .tn-pk-check {
-    position: absolute;
-    right: 10px;
-    top: var(--kiku-title-line-height);
-    transform: translateY(-50%);
-}
-.tn-pk[aria-label^="Kiku Bar: "] .ck-label {
-    --kiku-detail-width: 64px;
-    /* Preserve the title/metadata break and ellipsize each line independently. */
-    display: block;
-    /* Keep detail inside the clip box, but outside the label's text content. */
-    max-width: none;
-    padding-right: calc(var(--kiku-detail-width) + 12px);
-    margin-top: 2px;
-    overflow: hidden;
-    white-space: pre;
-    overflow-wrap: normal;
-    line-height: var(--kiku-title-line-height);
-    line-clamp: 2;
-    text-overflow: ellipsis;
-}
-.tn-pk[aria-label^="Kiku Bar: "] .ck-sub {
-    /* Only the working state remains here; session context is in the group. */
-    position: absolute;
-    display: block;
-    top: 10px;
-    right: 36px;
-    width: var(--kiku-detail-width);
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    line-clamp: 1;
-    text-overflow: ellipsis;
-    text-align: right;
-}
-]]
+-- 原 Kiku Bar 与 picker-danger 的原生 picker DOM hack 已彻底移除，
+-- 现由 plugin.toml 的 styles = ["ui/kiku.css"] 与 [ui.bar] / [ui.dialog] 原生承载。
 
 -- The Agent sidebar renders a session tree in a flat list; list items keep
 -- their icon slot at the row edge, so child panes indent through CSS instead.
@@ -79,7 +32,7 @@ M.agentSidebar = [[
 }
 .sf-row[data-role="kiku.group"]:hover,
 .sf-row[data-role="kiku.tab"]:hover {
-    background-color: var(--l1);
+    background-color: var(--fill-2);
     color: var(--t1);
 }
 /* Only multiple hosts add a host head; it reads weaker than a session head. */
@@ -210,10 +163,10 @@ M.agentSidebar = [[
     transition: background-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
 }
 .sf-col[data-role="kiku.pane"]:hover {
-    background-color: var(--l1);
+    background-color: var(--fill-2);
 }
 .sf-col[data-role="kiku.pane"][data-tone="accent"] {
-    background-color: rgb(from var(--accent) r g b/12%);
+    background-color: var(--accent-tint);
     box-shadow: inset 2px 0 0 var(--accent);
 }
 .sf-row[data-role="kiku.head"] {
@@ -266,7 +219,7 @@ M.agentSidebar = [[
     opacity: 0.85;
 }
 .sf-text[data-role="kiku.status-waiting_input"] {
-    color: var(--warn);
+    color: var(--warn-ink);
 }
 @keyframes kiku-working-pulse {
     0% { opacity: 1; }
@@ -274,7 +227,7 @@ M.agentSidebar = [[
     100% { opacity: 1; }
 }
 .sf-text[data-role="kiku.status-working"] {
-    color: var(--live);
+    color: var(--live-ink);
     animation: kiku-working-pulse 1.6s ease-in-out infinite;
 }
 /* Working rows pulse their own glyph: no second dot needed. */
@@ -282,7 +235,7 @@ M.agentSidebar = [[
     display: none;
 }
 .sf-text[data-role="kiku.status-done"] {
-    color: var(--ok);
+    color: var(--ok-ink);
 }
 .sf-text[data-role="kiku.status-exited"] {
     color: var(--t4);
@@ -313,10 +266,10 @@ M.agentSidebar = [[
     transition: background-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
 }
 .sf-col[data-role="kiku.compact"]:hover {
-    background-color: var(--l1);
+    background-color: var(--fill-2);
 }
 .sf-col[data-role="kiku.compact"][data-tone="accent"] {
-    background-color: rgb(from var(--accent) r g b/12%);
+    background-color: var(--accent-tint);
     box-shadow: inset 2px 0 0 var(--accent);
 }
 .sf-row[data-role="kiku.compact-head"] {
@@ -329,17 +282,17 @@ M.agentSidebar = [[
     color: var(--t2);
 }
 .sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-working"] {
-    color: var(--live);
+    color: var(--live-ink);
     animation: kiku-working-pulse 1.6s ease-in-out infinite;
 }
 .sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-working"]::before {
     display: inline-block;
 }
 .sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-waiting_input"] {
-    color: var(--warn);
+    color: var(--warn-ink);
 }
 .sf-col[data-role="kiku.compact"] .sf-text[data-role="kiku.status-done"] {
-    color: var(--ok);
+    color: var(--ok-ink);
 }
 /* 关闭控件：独立行绝对定位回标题行右侧；十字用两条 9×1.5px 线绘制，
    悬停或选中时整块淡入，未激活时既不可见也不可点（不会只剩空槽）。 */
@@ -385,7 +338,7 @@ M.agentSidebar = [[
     pointer-events: auto;
 }
 .sf-row[data-role="kiku.close"]:hover {
-    background-color: var(--l2);
+    background-color: var(--fill-3);
     color: var(--t1);
 }
 /* 底部入口：与列表之间用一条发丝线分隔的两个裸按钮，不做成药丸。
@@ -411,16 +364,8 @@ M.agentSidebar = [[
     font-size: 11.5px;
 }
 .sf-row[data-role="kiku.control"]:hover {
-    background-color: var(--l1);
+    background-color: var(--fill-2);
     color: var(--t1);
-}
-]]
-
--- 原生 picker 没有逐项颜色字段；管理动作列表的“强制移除”固定为第 4 项，
--- 因此只在该 picker（placeholder 前缀）内给这一行使用主题危险色。
-M.pickerDanger = [[
-#pick .tn-pk[aria-label^="选择操作 · "] .ck-item:nth-child(4) .ck-label {
-    color: var(--bad);
 }
 ]]
 

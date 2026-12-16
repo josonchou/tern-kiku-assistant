@@ -17,6 +17,10 @@
 
 已查看该次 `shots/serve/` 中的 `base-picker.png`、`management-close-confirm.png`、`normal-removal-confirm.png`、`dangerous-removal-risk-preview.png` 和 `dangerous-removal-truncated-risk-preview.png`。本次通过不表示历史宿主50ms限制的根因已被解决；没有提高时限、自动重载或失败重试。
 
+
+2026-11-23，同一命令完整88组通过，新增“可见 pane 的 cwd 已不存在时不阻塞无关移除”。报告：`/private/var/folders/wh/t3q86s6918nfqd3r15m8_f6w0000gq/T/tern-kiku-test-kc8dg9zo/report.json`。移除审查用真实 Tern 会话先复现：会话中任一可见 pane 的 cwd 被删除后，普通移除在 `realpath` 处失败，且原生通知只显示“realpath 路径解析失败”第一行，看不到路径与 stderr（`kiku-repro-wwm5x_kh`）；改为对不存在的位置按原路径参与目标包含判断后，同一场景可确认并移除目标、陈旧 pane 保留（`kiku-repro-4h9vbl8t`），损坏索引的失败通知也已同行显示 Git 详情（`kiku-repro-nz80q7uk`）。
+2026-11-26，改造强制移除风险预览：来源窗格下方打开聚焦、可滚动的只读 Canvas，按类别分组列出将丢弃的内容，底部「取消 / 继续：输入完整目标路径」经 `canvas_action` 驱动。真实会话中滚轮滚动清单不会关闭流程；取消或关闭 pane 恢复原 pane 集合，继续后仍须空输入完整路径并外部确认，末次复查前关闭清单。此前同一交互用模态 picker 时，滚轮会关闭确认（证据 `tern-canvas-probe-yc3_0z3k`），故改为聚焦清单。完整回归 88 组通过（含 staged rename/copy 双路径披露），报告：`/private/var/folders/wh/t3q86s6918nfqd3r15m8_f6w0000gq/T/tern-kiku-test-t_h7ieoj/report.json`。原生截图与交互：`kiku-risk-view-lb_g_plk`（滚轮、取消、外部确认前取消）及 `kiku-risk-view-y8brsag4`。
+
 ### 最终审查修复验证
 
 - **Standards**：原1项P2已修复并经原审查者复核；拒绝等待改为可见错误 alert，不依赖完整提示文案，文件、refs、登记、tab／pane、安全状态及流程重入断言未削弱。

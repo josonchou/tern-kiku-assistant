@@ -333,4 +333,39 @@ cx.pick = function(_, options)
     if choice == nil and state.pickHandler then choice = state.pickHandler(options) end
     return promise(choice, nil)
 end
+tern.ui = {
+    mount = function(id, spec)
+        state.lastMount = { id = id, spec = spec }
+        if spec.model and spec.model.mode == "pick" then
+            state.lastPick = spec.model
+            local choice = table.remove(state.pickChoices, 1)
+            if choice == nil and state.pickHandler then choice = state.pickHandler(spec.model) end
+            if spec.event then
+                if choice and choice.id ~= nil then
+                    spec.event({ key = "dialog", ev = "pick_select", value = tostring(choice.id) }, cx)
+                else
+                    spec.event({ key = "dialog", ev = "cancel", value = "" }, cx)
+                end
+            end
+            return
+        end
+        if state.dialogHandler then
+            local ev = state.dialogHandler(spec.model, spec)
+            if ev and spec.event then
+                spec.event(ev, cx)
+            end
+        end
+    end,
+    update = function(id, model)
+        if state.lastMount and state.lastMount.id == id then
+            state.lastMount.spec.model = model
+        end
+    end,
+    unmount = function(id)
+        if state.lastMount and state.lastMount.id == id then
+            state.lastMount = nil
+        end
+        return true
+    end,
+}
 return { tern = tern, state = state, cx = cx }

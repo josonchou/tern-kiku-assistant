@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from management import _pane_ids, _select_worktree, _tab_ids, _wait_management_rejection
+from modal_helpers import click_in_dialog, find_dialog, wait_dialog, wait_dialog_closed
 
 def _registrations(h):
     output = h.git("worktree", "list", "--porcelain", "-z")
@@ -112,33 +113,20 @@ def run(h):
     # The target is unbound and unopened; the action should be selected through
     # the same real native interaction used by the management regressions.
     _select_worktree(h, target, action="移除")
-    confirmation = h.picker(selected="取消")
-    assert "取消" in (confirmation["selected"] or ""), confirmation
+    wait_dialog(h, "确认移除工作树", str(target), "取消")
     assert target.is_dir()
     assert _registrations(h) == registered
     assert _checkout_contents(target) == contents[target]
-    h.ctl("picker enter")
-    h.wait_for(lambda state: not state["picker"], "cancel default-selected removal confirmation")
+    h.ctl("key enter")
+    wait_dialog_closed(h, "cancel default-selected removal confirmation")
     assert target.is_dir() and _registrations(h) == registered
     assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == refs
     _select_worktree(h, target, action="移除")
-    confirmation = h.picker(selected="取消")
-    assert "取消" in (confirmation["selected"] or ""), confirmation
+    wait_dialog(h, "确认移除工作树", str(target), "取消")
     h.ctl("shot normal-removal-confirm")
-    h.type_text("查看完整目标路径…")
-    h.picker(selected="查看完整目标路径")
-    h.ctl("picker enter")
-    preview = h.picker("prompt")
-    assert str(target) in (preview["query"] or ""), preview
-    h.ctl("shot normal-removal-path-preview")
-    h.ctl("key enter")
-    confirmation = h.picker(selected="取消")
-    assert "取消" in (confirmation["selected"] or ""), confirmation
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并移除")
     h.wait_for(
-        lambda state: not state["picker"]
+        lambda state: find_dialog(h.ctl("tree")) is None
         and not target.exists()
         and target not in _registrations(h),
         "confirmed normal removal deletes only the selected checkout and registration",
@@ -277,11 +265,8 @@ def run(h):
                      "--format=%(refname)") == protected_ref
         protected_refs = h.git("show-ref")
         _select_remove(h, protected)
-        confirmation = h.picker(selected="取消")
-        assert "取消" in (confirmation["selected"] or ""), confirmation
-        h.type_text("确认无外部使用并移除")
-        h.picker(selected="确认无外部使用并移除")
-        h.ctl("picker enter")
+        wait_dialog(h, "确认移除工作树", str(protected), "取消")
+        click_in_dialog(h, "确认无外部使用并移除")
         h.wait_for(
             lambda _state: not protected.exists() and protected not in _registrations(h),
             "detached worktree protected only by " + kind + " is removed after confirmation",
@@ -293,12 +278,10 @@ def run(h):
     racing = repo.parent / "normal-removal-confirmation-race"
     _add_checkout(h, racing, "external/normal-removal-confirmation-race")
     _select_remove(h, racing)
-    assert "取消" in (h.picker(selected="取消")["selected"] or "")
+    wait_dialog(h, "确认移除工作树", "取消")
     race_file = racing / "created during confirmation.txt"
     race_file.write_text("must not be deleted\n")
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并移除")
     _wait_management_rejection(h)
     assert race_file.read_text() == "must not be deleted\n"
     assert racing.is_dir() and racing in _registrations(h)
@@ -310,10 +293,8 @@ def run(h):
     _add_checkout(h, linked_source, "external/normal-removal-linked-source")
     _add_checkout(h, linked_target, "external/normal-removal-linked-target")
     _select_remove(h, linked_target, source=linked_source)
-    h.picker(selected="取消")
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    wait_dialog(h, "确认移除工作树", "取消")
+    click_in_dialog(h, "确认无外部使用并移除")
     h.wait_for(lambda _state: not linked_target.exists() and linked_target not in _registrations(h),
                "normal removal from a linked source checkout")
     assert repo in _registrations(h) and linked_source in _registrations(h)
@@ -384,12 +365,10 @@ def run(h):
     changed_head = repo.parent / "normal-removal-head-race"
     _add_checkout(h, changed_head, "external/normal-removal-head-race")
     _select_remove(h, changed_head)
-    assert "取消" in (h.picker(selected="取消")["selected"] or "")
+    wait_dialog(h, "确认移除工作树", "取消")
     h.git("commit", "--allow-empty", "-m", "change HEAD during removal confirmation", cwd=changed_head)
     confirmed_head = h.git("rev-parse", "HEAD", cwd=changed_head)
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并移除")
     _wait_management_rejection(h)
     assert changed_head.is_dir() and changed_head in _registrations(h)
     assert h.git("rev-parse", "HEAD", cwd=changed_head) == confirmed_head
@@ -399,11 +378,9 @@ def run(h):
     locked_race = repo.parent / "normal-removal-lock-race"
     _add_checkout(h, locked_race, "external/normal-removal-lock-race")
     _select_remove(h, locked_race)
-    assert "取消" in (h.picker(selected="取消")["selected"] or "")
+    wait_dialog(h, "确认移除工作树", "取消")
     h.git("worktree", "lock", "--reason", "confirmation race", str(locked_race))
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并移除")
     _wait_management_rejection(h)
     assert locked_race.is_dir() and locked_race in _registrations(h)
     h.git("worktree", "unlock", str(locked_race))
@@ -421,13 +398,10 @@ def run(h):
         path: _checkout_contents(path) for path in stale_registration if path != stale
     }
     _select_remove(h, stale, action="清理失效登记")
-    confirmation = h.picker(selected="取消")
-    assert "取消" in (confirmation["selected"] or ""), confirmation
+    wait_dialog(h, "确认清理失效登记", str(stale), "取消")
     assert not stale.exists()
     assert "prunable" in _registrations(h)[stale]
-    h.type_text("确认清理失效登记")
-    h.picker(selected="确认清理失效登记")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认清理失效登记")
     h.wait_for(
         lambda _state: stale not in _registrations(h),
         "missing checkout registration is cleaned after confirmation",
@@ -448,10 +422,8 @@ def run(h):
     registrations_with_stale = _registrations(h)
     stale_record = registrations_with_stale[stale_other]
     _select_remove(h, safe_with_stale)
-    h.picker(selected="取消")
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    wait_dialog(h, "确认移除工作树", "取消")
+    click_in_dialog(h, "确认无外部使用并移除")
     h.wait_for(lambda _state: not safe_with_stale.exists()
                and safe_with_stale not in _registrations(h),
                "remove clean target despite an unrelated stale registration")
@@ -495,15 +467,13 @@ def run(h):
     _add_checkout(h, opened_during_confirmation, "external/normal-removal-pane-confirmation-race")
     opened_subdir.mkdir()
     _select_remove(h, opened_during_confirmation)
-    assert "取消" in (h.picker(selected="取消")["selected"] or "")
+    wait_dialog(h, "确认移除工作树", "取消")
     source_pane = int(h.lua("return cx.session:focused()"))
     raced_pane = int(h.lua(
         "return cx.layout:split(" + str(source_pane) + ", 'right', {cwd="
         + json.dumps(str(opened_subdir)) + "})"
     ))
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并移除")
     _wait_management_rejection(h)
     assert opened_during_confirmation.is_dir()
     h.lua("cx.layout:close(" + str(raced_pane) + "); return true")
@@ -524,6 +494,29 @@ def run(h):
     _remove_fixture(h, parked)
     h.record("parked pane cwd prevents normal removal")
 
+    stale_pane_dir = repo.parent / "normal-removal-stale-pane-cwd"
+    stale_pane_dir.mkdir()
+    h.lua("return cx.layout:new_tab({cwd=" + json.dumps(str(stale_pane_dir)) + "})")
+    h.ctl("ready")
+    stale_pane = next(
+        pane["pane"] for pane in h.lua_json("cx.session:panes()")
+        if Path(pane.get("cwd") or "").resolve() == stale_pane_dir.resolve()
+    )
+    shutil.rmtree(stale_pane_dir)
+    after_stale = repo.parent / "normal-removal-after-stale-pane-cwd"
+    _add_checkout(h, after_stale, "external/normal-removal-after-stale-pane-cwd")
+    _select_remove(h, after_stale)
+    wait_dialog(h, "确认移除工作树", "取消")
+    click_in_dialog(h, "确认无外部使用并移除")
+    h.wait_for(
+        lambda _state: not after_stale.exists() and after_stale not in _registrations(h),
+        "remove a clean target despite a visible pane whose cwd no longer exists",
+    )
+    assert not stale_pane_dir.exists()
+    assert stale_pane in _pane_ids(h)
+    h.lua("cx.layout:close(" + str(stale_pane) + "); return true")
+    h.record("a visible pane whose cwd no longer exists does not block unrelated removal")
+
     path_target = repo.parent / "normal-removal-native-file-path"
     _add_checkout(h, path_target, "external/normal-removal-native-file-path")
     path_alias = h.root / "normal-removal-file-alias"
@@ -542,7 +535,7 @@ def run(h):
     failed = repo.parent / "normal-removal-git-failure"
     _add_checkout(h, failed, "external/normal-removal-git-failure")
     _select_remove(h, failed)
-    assert "取消" in (h.picker(selected="取消")["selected"] or "")
+    wait_dialog(h, "确认移除工作树", "取消")
     git_dir = Path(h.git("rev-parse", "--absolute-git-dir", cwd=failed))
     index_path = git_dir / "index"
     original_index = index_path.read_bytes()
@@ -550,9 +543,7 @@ def run(h):
     failed_registrations = _registrations(h)
     failed_refs = h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
     index_path.write_bytes(b"not a git index")
-    h.type_text("确认无外部使用并移除")
-    h.picker(selected="确认无外部使用并移除")
-    h.ctl("picker enter")
+    click_in_dialog(h, "确认无外部使用并移除")
     _wait_management_rejection(h)
     assert failed.is_dir() and (failed / "README.md").read_bytes() == original_readme
     assert index_path.read_bytes() == b"not a git index"
@@ -560,8 +551,8 @@ def run(h):
     assert h.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)") == failed_refs
     index_path.write_bytes(original_index)
     _select_remove(h, failed)
-    h.picker(selected="取消")
-    h.ctl("picker esc")
-    h.wait_for(lambda state: not state["picker"], "cancel a new attempt after Git rejection")
+    wait_dialog(h, "确认移除工作树", "取消")
+    h.ctl("key escape")
+    wait_dialog_closed(h, "cancel a new attempt after Git rejection")
     _remove_fixture(h, failed)
     h.record("real Git status failure preserves the checkout without a force retry")

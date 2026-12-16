@@ -16,6 +16,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 from native_window import NativeWindow
+from modal_helpers import modal_picker_state
 from removal import run as run_removal_scenarios
 from dangerous_removal import run as run_dangerous_removal_scenarios
 from management import _has_error_alert, run as run_management_scenarios
@@ -41,7 +42,7 @@ def git(*args, cwd=REPO, check=True):
     return result.stdout.rstrip("\n") if check else result
 
 
-def ctl(command):
+def _raw_ctl(command):
     result = subprocess.run([TERN_BIN or "tern", "ctl", "--control", str(SOCKET), command],
                             capture_output=True, text=True, timeout=20, env=CTL_ENV)
     try:
@@ -52,8 +53,37 @@ def ctl(command):
     return data
 
 
+def ctl(command):
+    if command == "picker enter":
+        if not _raw_ctl("state").get("picker") and modal_picker_state(_raw_ctl("tree")):
+            return _raw_ctl("key enter")
+    elif command == "picker esc":
+        if not _raw_ctl("state").get("picker") and modal_picker_state(_raw_ctl("tree")):
+            return _raw_ctl("key escape")
+    elif command.startswith("picker down "):
+        if not _raw_ctl("state").get("picker") and modal_picker_state(_raw_ctl("tree")):
+            count = int(command.split()[2])
+            res = None
+            for _ in range(count):
+                res = _raw_ctl("key down")
+            return res
+    elif command.startswith("picker up "):
+        if not _raw_ctl("state").get("picker") and modal_picker_state(_raw_ctl("tree")):
+            count = int(command.split()[2])
+            res = None
+            for _ in range(count):
+                res = _raw_ctl("key up")
+            return res
+    return _raw_ctl(command)
+
+
 def state():
-    return ctl("state")
+    data = _raw_ctl("state")
+    if not data.get("picker"):
+        modal_pk = modal_picker_state(_raw_ctl("tree"))
+        if modal_pk:
+            data["picker"] = modal_pk
+    return data
 
 
 def wait_for(predicate, description, timeout=15):

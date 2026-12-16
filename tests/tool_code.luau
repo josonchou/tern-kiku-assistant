@@ -28,6 +28,8 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.processCallbacks={}
         state.pickChoices={}
         state.pickHandler=nil
+        state.dialogHandler=nil
+        state.lastMount=nil
         state.identityFiles={}
         state.directories={}
         state.existingPaths={["/bin/zsh"]=true}
@@ -198,10 +200,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(cx.session:pane(after[2].pane).parked,false)
         eq(cx.session:pane(after[2].pane).floating,true)
         eq(cx.session:focused(),after[2].pane)
-        state.pickHandler=function(opts)
-            for _,item in ipairs(opts.items) do if item.id=="end" then return item end end
-            return nil
-        end
+        state.dialogHandler=function() return { key="dialog", ev="confirm", value="" } end
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(after[2].pane),nil)
 
@@ -215,10 +214,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(cx.session:pane(scratch.pane).parked,false)
         eq(cx.session:focused(),scratch.pane)
         eq(cx.session:pane(scratch.pane).floating,true)
-        state.pickHandler=function(opts)
-            for _,item in ipairs(opts.items) do if item.id=="end" then return item end end
-            return nil
-        end
+        state.dialogHandler=function() return { key="dialog", ev="confirm", value="" } end
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(scratch.pane),nil)
 
@@ -237,10 +233,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(cx.session:pane(scratch.pane).parked,false)
         eq(cx.session:focused(),scratch.pane)
         state.focus=1
-        state.pickHandler=function(opts)
-            for _,item in ipairs(opts.items) do if item.id=="end" then return item end end
-            return nil
-        end
+        state.dialogHandler=function() return { key="dialog", ev="confirm", value="" } end
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(scratch.pane),nil)
 
@@ -513,11 +506,12 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         local existing=instances[2]
         eq(existing.pane~=original.pane,true)
         state.pickHandler=function(opts)
-            if opts.placeholder=="选择恢复的临时终端" then
-                for _,item in ipairs(opts.items) do if item.tool.pane==original.pane then return item end end
-            end
-            if opts.placeholder=="该归属已有临时终端" then return opts.items[1] end
+            for _,item in ipairs(opts.items) do if item.tool and item.tool.pane==original.pane then return item end end
             return chooseFirst(opts)
+        end
+        state.dialogHandler=function(model)
+            eq(model.title,"该归属已有同类工具")
+            return { key="dialog", ev="confirm", value="" }
         end
         state.commands.restore_tools.run(cx)
         eq(cx.session:pane(original.pane).parked,true)
@@ -635,10 +629,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         state.commands.restore_tools.run(cx)
         eq(cx.session:pane(original.pane).parked,false)
         eq(cx.session:focused(),original.pane)
-        state.pickHandler=function(options)
-            for _,item in ipairs(options.items) do if item.id=="end" then return item end end
-            return nil
-        end
+        state.dialogHandler=function() return { key="dialog", ev="confirm", value="" } end
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(original.pane),nil)
 
@@ -650,25 +641,20 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         pane.busy=true
         pane.running={line="nvim notes.md",ms=12}
         local captured
-        state.pickHandler=function(options) captured=options; return nil end
+        state.dialogHandler=function(model) captured=model; return { key="dialog", ev="cancel", value="" } end
         state.commands.end_tool.run(cx)
         eq(captured~=nil,true)
-        eq(captured.placeholder,"确认结束工具？未知或运行中的任务可能一并结束。")
-        local ended
-        for _,item in ipairs(captured.items) do if item.id=="end" then ended=item end end
-        eq(ended~=nil,true)
-        eq(ended.label,"结束此窗格")
-        eq(ended.detail:find("标题 kiku tool title",1,true)~=nil,true)
-        eq(ended.detail:find("目录 /work/project",1,true)~=nil,true)
-        eq(ended.detail:find("前台命令 nvim notes.md",1,true)~=nil,true)
+        eq(captured.title,"确认结束当前工具？")
+        eq(captured.confirmLabel,"结束此窗格")
+        eq(captured.subtitle:find("标题 kiku tool title",1,true)~=nil,true)
+        eq(captured.subtitle:find("目录 /work/project",1,true)~=nil,true)
+        eq(captured.subtitle:find("前台命令 nvim notes.md",1,true)~=nil,true)
         eq(cx.session:pane(original.pane)~=nil,true)
         pane.busy=false
         pane.running=nil
         captured=nil
         state.commands.end_tool.run(cx)
-        local idle
-        for _,item in ipairs(captured.items) do if item.id=="end" then idle=item end end
-        eq(idle.detail:find("无前台命令",1,true)~=nil,true)
+        eq(captured.subtitle:find("无前台命令",1,true)~=nil,true)
         eq(cx.session:pane(original.pane)~=nil,true)
 
     elseif selectedCase=="restart_during_token_preparation_still_creates" then
@@ -942,10 +928,7 @@ return function(tools, tern, state, cx, fresh, selectedCase)
         eq(token~=nil,true)
         eq(state.identityFiles["/virtual/plugin-data/tool-start/"..token.."/pid"],
             tostring(state.panes[opened.pane].shellPid))
-        state.pickHandler=function(options)
-            for _,item in ipairs(options.items) do if item.id=="end" then return item end end
-            return nil
-        end
+        state.dialogHandler=function() return { key="dialog", ev="confirm", value="" } end
         state.commands.end_tool.run(cx)
         eq(cx.session:pane(opened.pane),nil)
         eq(state.identityFiles["/virtual/plugin-data/tool-start/"..token.."/pid"],nil)

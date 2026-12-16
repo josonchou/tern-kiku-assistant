@@ -2,11 +2,13 @@
 
 仓库名称：`tern-kiku-assistant`。稳定插件 ID 为 `kiku`；本地目录和远端仓库名称不因本说明而变更。本插件目前只支持 macOS/Linux 本机操作，不支持远程环境；远程功能留待后续统一实现。
 
-Kiku 助手在 Tern 中创建、发现和管理 Git 工作树，并安全关闭对应的标签页工作环境；提供按标签页与启动目录复用的 lazygit 与临时终端画中画、基于当前目录的 tiled nvim 编辑窗格，以及按会话与标签页汇总 Agent 状态的侧栏。
+Kiku 助手在 Tern 中创建、发现和管理 Git 工作树，并安全关闭对应的标签页工作环境；提供按标签页与启动目录复用的 lazygit 与临时终端画中画、基于当前目录的 tiled nvim 编辑窗格、**Kiku Bar v2** 双栏窗格快速切换面板，以及实时展示 Antigravity 订阅额度的 **`kiku/agy-usage`** Widget 小组件。
 
 ## 安装
 
-需要支持 `cx:pick` / `cx:prompt` 的 Tern。工作树创建、打开和管理需要本机 Git；移除及强制移除另需本机 `realpath`。lazygit 仅供 lazygit 工具使用，缺失时不影响工作树操作、临时终端或 nvim；nvim 仅用于打开编辑器窗格，缺失时该命令隐藏，其他功能不受影响。lazygit 启动环境还须能使用 Git。依赖按功能独立门控，不自动安装程序。Git、lazygit、nvim 和 realpath 均可在插件配置中指定单个可执行文件路径；配置路径不可用时会回退本机 `PATH`，两者均不可用才停用相应功能。Tern 由 Finder／daemon 启动时继承的 `PATH` 可能不含用户 shell 配置里的目录（例如 Homebrew）；插件会用本机**交互登录 shell**（`SHELL -ilc`，包含 `.zshrc` 等交互配置）读取用户 `PATH`，并把结果并入 lazygit 启动路径与依赖解析；结果按本次插件运行缓存。显式配置始终优先。临时终端使用 Tern 默认 shell，不另设 shell 配置。
+需要支持 **Tern 0.9.58+**（命名 UI `[ui.bar]` / `[ui.dialog]`、`overlay.modal`、以及 `--modal-fill` / `--fill-*` / `--*-tint` 主题语义变量）。工作树创建、打开和管理需要本机 Git；移除及强制移除另需本机 `realpath`。lazygit 仅供 lazygit 工具使用，缺失时不影响工作树操作、临时终端或 nvim；nvim 仅用于打开编辑器窗格，缺失时该命令隐藏，其他功能不受影响；`kiku/agy-usage` 小组件需本机可执行 `agy usage --json`（可通过 `executables.agy` 或 `~/.local/bin/agy` / `PATH` 解析）。lazygit 启动环境还须能使用 Git。依赖按功能独立门控，不自动安装程序。Git、lazygit、nvim、realpath 和 agy 均可在插件配置中指定单个可执行文件路径；配置路径不可用时会回退本机 `PATH`，两者均不可用才停用相应功能。Tern 由 Finder／daemon 启动时继承的 `PATH` 可能不含用户 shell 配置里的目录（例如 Homebrew）；插件会用本机**交互登录 shell**（`SHELL -ilc`，包含 `.zshrc` 等交互配置）读取用户 `PATH`，并把结果并入 lazygit 启动路径与依赖解析；结果按本次插件运行缓存。显式配置始终优先。临时终端使用 Tern 默认 shell，不另设 shell 配置。
+
+交互面板（工作树创建、管理、重名复用选择及各级安全确认）均已全量迁移至 `[ui.dialog]` + `overlay.modal` 原生 Liquid Glass 模态框。
 
 ```bash
 tern plugin link ~/Workspace/tern-kiku-assistant
@@ -51,7 +53,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 插件仅在确认来源属于本机且目录可知时执行本机操作；远程上下文、主机或来源目录未知时拒绝，不把远程路径当成本机路径。配置的可执行程序路径应指向单个可执行文件，而不是 shell 命令；显式路径存在且可执行时优先，未配置、失效或不可执行时回退到本机 `PATH`，并说明实际使用路径；两者均不可用时停用相应功能并说明本机、程序、配置位置及原因。独立的 `realpath` 缺失只影响移除与强制移除，不影响创建、打开或快捷工具；`nvim` 缺失只隐藏 nvim 命令，其余功能不受影响。命令面板会按依赖隐藏不可用的启动项；快捷键或直接调用仍会检查依赖并提示，不会先创建终端再报告缺失。
 
-快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.open_nvim`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.nvim`、`executables.realpath`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；新增 `worktreesPath` 作为集中默认目录。以下示例展示可配置字段，不要求覆盖现有用户配置：
+快捷键动作 ID：`plugin.kiku.open_lazygit`、`plugin.kiku.open_terminal`、`plugin.kiku.open_nvim`、`plugin.kiku.end_tool`、`plugin.kiku.restore_tools`、`plugin.kiku.kiku_bar`。程序路径配置的键为 `executables.git`、`executables.lazygit`、`executables.nvim`、`executables.realpath`、`executables.agy`。原有 `defaultPath`、`keybinding`、`manageKeybinding` 语义及用户覆盖保持不变；新增 `worktreesPath` 作为集中默认目录，新增 `barKeybinding` 与 `agyUsage` 配置块。以下示例展示可配置字段，不要求覆盖现有用户配置：
 
 ```json
 {
@@ -59,6 +61,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
   "defaultPath": "../app-worktrees",
   "keybinding": "ctrl+b>shift+g",
   "manageKeybinding": "",
+  "barKeybinding": "ctrl+alt+k",
   "lazygitKeybinding": "ctrl+b>alt+g",
   "terminalKeybinding": "ctrl+b>t",
   "nvimKeybinding": "ctrl+b>ctrl+e",
@@ -69,7 +72,16 @@ tern plugin link ~/Workspace/tern-kiku-assistant
     "git": "",
     "lazygit": "",
     "nvim": "",
-    "realpath": ""
+    "realpath": "",
+    "agy": ""
+  },
+  "agyUsage": {
+    "enabled": true,
+    "intervalSec": 300,
+    "manualCooldownSec": 30,
+    "timeoutMs": 15000,
+    "maxBackoffSec": 1800,
+    "rateLimitMinBackoffSec": 900
   },
   "agentsSidebar": {
     "columns": 34,
@@ -88,27 +100,49 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 路径留空时使用本机 `PATH`。`worktreesPath`、`defaultPath`、`keybinding` 和 `manageKeybinding` 的说明见下方“配置”。
 
-## Kiku Bar 快速切换
+## Kiku Bar v2 快速切换
 
-**Kiku: Jump to Pane**（默认 **Ctrl+Alt+K**）打开 Tern 原生命令条选择器；也可从命令面板运行。配置项 `barKeybinding` 可更改快捷键，设为空字符串时不绑定快捷键，但命令面板入口仍可用。用户在 Tern 中设置的键位覆盖仍适用。面板的外壳、位置、颜色与主题沿用 Tern；Kiku Bar 单独加宽至 800px，窄窗口按 `100vw - 48px` 收窄。宽度和文字列布局都只匹配可访问名称以 `Kiku Bar: ` 开头的 picker，不覆盖其他名称的选择器。
+**Kiku: Jump to Pane**（默认 **Ctrl+Alt+K**）打开基于 Tern 0.9.58 命名 UI（`[ui.bar]` + `overlay.modal`）构建的 **Liquid Glass 双栏模态命令条**；也可从命令面板运行，或在 Tern `settings.json` 中通过 `keybinds` 重绑定 `plugin.kiku.kiku_bar`（配置项 `barKeybinding` 设为空字符串可取消默认绑定）。样式全面适配 Tern 0.9.58 主题语义变量（`--modal-fill`、`--modal-filter`、`--fill-*`、`--*-tint` 等）与原生线性图标。
 
-每次打开时，Kiku Bar 获取当前窗口的一次性快照，列出本机及已连接远程主机上的工作窗格，包括已停放和已退出但仍存在的窗格；不列 Carly、Kiku 侧栏自身、其他 Tern 窗口或未连接的远程主机。它只导航，不依赖 Git、lazygit 或 `realpath`，也不创建专用标签页。
+### 0ms 瞬开、自动定位与分组展示
 
-条目按真实的主机／session／tab 归属分组，同一 tab 的窗格连续展示一次。组标题为 `tab显示名 · session.name`：手动命名时使用 `tab.name`；已知但未命名的 tab 固定使用 `Tab #<tab id>`，不使用会随聚焦窗格变化的自动 `tab.title`。session 名称缺失时以 `Session #<session id>` 辨认。同名 tab 不会合并，必要时在组标题中消歧，并避让已有真实名称。已停放项按已知主机归入独立停放组，不推测原 tab／session；归属未知项与已知 tab 分开。组按其中最高关注级别排序，组内沿用“需要输入的 Agent → 明确报错的 Agent → 其他 Agent → 普通窗格”；同级继续优先当前主机与 session，再按 tab 顺序及 pane 编号排列。
+- **全覆盖候选**：列出当前窗口下本机及已连接远程主机上的全部工作窗格（终端、Agent、原生 Git / 文件 / 浏览器 / 看板 / 数据库 / 画布等面板，以及已停放和已退出但仍存在的窗格）；仅排除 Carly、已下线的 Kiku 侧栏自身、其他 Tern 窗口及未连接的远程主机。
+- **0ms 瞬开 + 异步 Git 补全 + 实时刷新**：打开时不阻塞等待 Git 查询，先以即时快照挂载并在异步 `cx.git:repo` 返回后原地补全分支与项目名；打开期间每 1.5s 自动刷新运行状态与右侧预览。
+- **打开即定位当前正激活 block**：空搜索态默认选中并自动 `scroll_into_view` 滚动到当前聚焦的窗格（带 `当前` 标）；若之前切换过窗格，也会保留 `上次`（MRU）标记方便回跳。
+- **无重复分层展示**：Tab 分组头仅保留 `[Tab 色点] Tab · Session` 与计数（绝不在组头猜测或重复堆砌分支）；每个 block 行第一行展示标题、简称模型胶囊（如 `Neon` / `Opus` / `Codex`）或原生面板类型胶囊（如 `Git` / `文件` / `浏览器`），第二行用线性图标展示各自的 `branch`、`folder (cwd)`、`box (project ≠ cwd)`、`parked` 与 `globe (host)`。
+- **精准图标识别**：`claude` / `codex` / `hermes` / `omp` 使用各自应用图标；AGY 与其他未识别 Agent 统一使用通用 `sparkle` 图标，不再误标为 `omp`。
 
-条目 `label` 第一行只显示标题，第二行显示 `分支  ·  目录  ·  项目名`，按需补充主机与 `parked`；**不再额外拼接 tab 名称**。项目名取同一仓库主工作树的目录名，因此同一项目的所有工作树显示相同名称；目录名与项目名相同时只显示一份。仅本机 Git 窗格且能可靠解析时显示，非 Git、远程或解析失败时省略。项目名随 label 参与搜索。标题原文自带的同名文字、`▣` 或 `·` 不会被剥离。标题与首个元信息字段之间固定换行，没有任何元信息时不生成空白第二行；两行各自单行省略，长标题不会挤掉第二行。元信息字段间的分隔点两侧各留两个空格，图标后不额外加空格，不改变源字段内部的空白。字段缺失时连同图标一起省略，空标题以类型／程序与 pane 编号辨认。完整标题、分支与目录末段仍可搜索；组标题和 `detail` 不参与原生过滤，tab 名称仅移到组标题，不再为搜索而隐藏拼入 label。分支查询有时间上限，未及时取得时省略，不阻塞打开。
+### 搜索、分类过滤与右侧实时预览
 
-分支与目录图标使用 Nerd Font 字形（U+E0A0／U+F07B），依赖宿主字体回退提供对应字形；本机原生 picker 已验证可显示。插件不修改全局字体，也不安装字体。
+- **6 个分类标签**：顶部提供 `全部`、`待处理`、`Agent`、`终端`、`面板`（涵盖 Git / 文件 / 浏览器等全部非终端、非 Agent 原生块）与 `已停放`，支持点击或 **`⌘]` / `⌘[`** 循环切换。
+- **高级搜索语法**：支持 `@w`/`@wait`（待处理）、`@a`/`@agent`、`@t`/`@term`（终端）、`@g`/`@git`、`@f`/`@file`、`@b`/`@browser`、`@o`/`@panel`、`@r`/`@remote`、`@p`/`@parked`、`#分支`、`~项目`，解析后在搜索栏生成语义胶囊；搜索过程中保持 Tab / Session 分组结构并对命中子串做 `.kb-hl` 高亮。
+- **Pane ID 反查与多 Agent 协作**：完整保留 13 位精准 integer Pane ID 并纳入检索（支持直接输入数字或 `#<PaneID>` 反搜）；按 **`⌘I`** 复制纯 Pane ID 并自动关闭，按 **`⇧⌘I`** 复制结构化协作引用（`Tern pane <ID> (...)`）并自动关闭，也可直接点击右侧预览头部的 `#<PaneID>` 胶囊复制。
+- **右侧只读预览栏**：同步读取选中窗格的真实内容——Agent 最近对话摘要（`cx.agents:transcript`）、终端尾部输出、文件内容、浏览器 URL/错误与 Git HEAD/暂存未暂存变更统计（`< 780px` 窄窗自动折叠）；支持行内快回与原地操作（见下表）。
 
-条目 `detail` 在右列只展示工作状态，不再重复 session 名称；session 上移到组标题。右列单行右对齐，固定为 64px，为 label 留出更多空间，不改变 item 字号、文字行高或图标尺寸。已知 `waiting`／`error`／`working`／`idle`／`exited` 保留，`unknown` 不显示；留空不等于已确认空闲，已退出也不算报错。只有同一组中完全重复的 label 才按展示顺序追加可区分的 `·#n`，并避让已有用户标题与已分配 label；不同组的相同 label 无需再消歧。来源窗格与导航选中仍使用原生标记：行尾对钩表示 `current`，`aria-selected` 表示当前选中项，底纹与内条取自宿主主题；尾部为对钩保留统一空间，使右列边缘对齐。
+### 快捷键一览
 
-这是**原生外壳、Kiku 独立宽度与文字列布局**方案：保留原生搜索、键盘、确认、取消和主题跟随，不重写 DOM。窗口提示为 `Kiku Bar: Search panes and agents`；`placeholder` 同时是 picker 的可访问名称，每条规则都通过 `.tn-pk[aria-label^="Kiku Bar: "]` 限定作用域。宽度规则额外包含 `#pick` 以匹配宿主原生规则的优先级，不修改通用 `.tn-pk`。不要移除这个名称前缀，否则布局规则不会匹配。`label`／`detail` 仍为纯文本，不提供逐字段富文本或状态配色。
+| 快捷键 | 功能 | 说明 |
+| --- | --- | --- |
+| **`⌃N` / `⌃P`**（或 **`↓` / `↑`**） | 上下选择 | 在主列表或 `⌘K` 菜单中循环移动选中项并同步右侧预览 |
+| **`⌘]` / `⌘[`** | 切换分类 | 在 `全部 / 待处理 / Agent / 终端 / 面板 / 已停放` 间切换 |
+| **`↵`** 或 **`⌘1–9`** | 跳转 / 编号直达 | 聚焦原窗格（若已停放则原位/原归属恢复），不改变无关布局 |
+| **`⌘I`** | 复制 Pane ID | 复制纯数字 Pane ID 到剪贴板并自动关闭 Kiku Bar |
+| **`⇧⌘I`** | 复制 Agent 协作引用 | 复制 `Tern pane <ID> (model · title · branch · cwd · host)` 并自动关闭 |
+| **`⌘R`** | 行内快回 Agent | 展开输入框直接调用 `cx.agents:ask` 回复，不离开当前窗格 |
+| **`⌘D`** | 清除未读提醒 | 调用 `cx.session:clear_alert` 原地消红点 |
+| **`⌘P`** | 原地停放 / 恢复 | 调用 `park` / `unpark` 原地切换并刷新状态 |
+| **`⌘.`** | 中断运行中 Agent | 发送 `cx.agents:interrupt`（Ctrl+C） |
+| **`⌘⌫`** | 关闭选中窗格 | 原地关闭窗格并刷新列表 |
+| **`⌘K`** | 更多窗格操作 | 打开次级动作菜单（支持复制目录路径、停放、中断、关闭等） |
+| **`Esc`** | 逐层退出 / 关闭 | 优先退出行内快回或 `⌘K` 菜单，再按关闭 Kiku Bar 并保持原焦点不变 |
 
-用方向键移动选中项不会预先切换主机、session 或焦点；按 **Enter** 确认，按 **Esc** 取消。取消只撤销本次选择，不会逆转期间由用户或 Tern 造成的其他变化。一次最多打开一个选择器；重复触发不会叠加或替换它。每次重新打开才重新采集，列表不会实时刷新；确认时会重新核验目标，已关闭、主机变化或连接失效时拒绝旧选择，不自动连接或重连。
+## AGY 订阅用量小组件（`kiku/agy-usage`）
 
-确认未停放的窗格只切换到其主机／session 并聚焦原窗格，不重启程序或改变分屏布局。选择已停放的受管本机 Kiku 工具时，若能可靠确认其身份且恢复条件满足，会恢复至原归属 tab 并显示为右下角 PiP；原 tab 已消失时沿用工具恢复的回退规则。已退出但仍存在的停放窗格从 Bar 进入时仅原位恢复查看，不重启；受管工具没有可用布局落点时也交由 Tern 原生恢复。其他停放窗格（包括远程或未受管窗格）交由 Tern 原生恢复并聚焦；Tern 将其放到目标主机当前 tab 的聚焦窗格旁，不承诺还原原布局。恢复中途失败时保留已完成的变化，不自动回滚或重试。
+在 Tern `settings.json` 的 `widgets` 中加入 `"kiku/agy-usage"` 后，Host 侧轮询模块（`lib/agy_widget.luau` + `lib/agy_usage.luau`）会通过本机 `agy usage --json` 采集并展示 Antigravity 订阅剩余配额：
 
-Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停放的窗格，也不把远程窗格搬到本机。远程只支持当前已连接主机上的导航与原生恢复；断线后需由用户恢复连接并重新打开。显示内容是打开时快照，不提供实时刷新或未读完成标记。
+- **状态栏摘要 + 展开详情**：在 Widget Bar 展示高/低配额桶摘要百分比，点击可展开各模型/额度分组的剩余比例、本地化 UTC 重置倒计时与最近更新时间。
+- **防风控调度**：运行于 Session Daemon 单源轮询，具备 `tern.kv` 跨重启持久化缓存、单飞防重入、**默认 30s 手动刷新冷却**（未过冷却显示剩余倒计时而不打接口）以及针对限流（429）/超时的指数退避（默认 900s 起、上限 1800s）。
+- **路径解析**：优先读取 `config.json` 的 `executables.agy`，其次回退 `~/.local/bin/agy` 与本机 `PATH`。
 
 ## Agent 侧栏
 
@@ -173,15 +207,21 @@ Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停�
 
 关闭不移除 worktree、目录或分支，不提供强制关闭。预期的安全拒绝直接显示原因及手动处理建议；部分关闭失败时报告已关闭的 pane 并停止，不继续扩大操作范围。
 
-移除仅针对身份已确认、未锁定且干净的 linked worktree；主工作树通过最新 Git 登记中的主工作树项识别，与发起操作的来源 worktree 分开。界面检查 tracked、untracked、ignored 文件、隐藏索引标记、Detached HEAD 的本地／远程分支及标签保护、未完成 Git 操作及其恢复状态，以及当前窗口内 tiled、floating、parked pane 的 cwd、原生 path 和本机 file URL。可见本机 pane 缺少可核实位置、host 归属不明、身份不符或安全状态不完整时拒绝；远程 pane 不按本机路径误判。确认列表默认选取消；“查看完整目标路径…”会显示完整路径，返回原确认列表时不会刷新审查基线。最终确认会重新审查 Git 登记、仓库身份、文件／索引／refs、未完成 Git 操作和可见 pane；状态变化即停止。成功后只移除目标目录及 Git 登记，保留分支和其他工作树。
+移除仅针对身份已确认、未锁定且干净的 linked worktree；主工作树通过最新 Git 登记中的主工作树项识别，与发起操作的来源 worktree 分开。界面检查 tracked、untracked、ignored 文件、隐藏索引标记、Detached HEAD 的本地／远程分支及标签保护、未完成 Git 操作及其恢复状态，以及当前窗口内 tiled、floating、parked pane 的 cwd、原生 path 和本机 file URL。可见本机 pane 缺少可核实位置、host 归属不明、身份不符或安全状态不完整时拒绝；pane 的位置已不存在（目录或文件已删除）不阻塞移除，其原始路径仍参与目标包含关系判断；远程 pane 不按本机路径误判。确认弹窗（`[ui.dialog]` + `overlay.modal`）完整展示目标路径（带复制按钮）并默认聚焦 **取消**；最终确认会重新审查 Git 登记、仓库身份、文件／索引／refs、未完成 Git 操作和可见 pane；状态变化即停止。成功后只移除目标目录及 Git 登记，保留分支和其他工作树。
 
-强制移除用于明确放弃目标工作树中的本地修改、未跟踪文件、忽略文件、未解决冲突、未完成 Git 操作及其恢复数据（包括 autostash），或无分支／标签保护的 Detached 提交。先查看风险预览；未完成操作及恢复数据风险优先展示，冲突文件单独标注。**查看完整目标路径…** 只是只读预览，不构成授权。选择 **继续：输入完整目标路径** 后，输入框初始为空，必须重新输入与目标完全一致的完整路径，再明确确认**无外部使用**。任一级按 Esc 或选择取消都不执行移除；路径不符可重新输入或取消。最终确认前插件会重新检查 Git 登记、仓库身份、HEAD／分支、风险清单、refs、未完成 Git 操作标记与当前窗口可见 pane；相关状态变化会取消本次操作并要求重新审阅。超长风险列表会在风险项前明确说明未展示项也会被丢弃；选择风险行可打开完整内容预览，编辑后回车仅返回原风险基线，不构成授权。
+强制移除用于明确放弃目标工作树中的本地修改、未跟踪文件、忽略文件、未解决冲突、未完成 Git 操作及其恢复数据（包括 autostash），或无分支／标签保护的 Detached 提交。整个流程在同一个 Liquid Glass 模态对话框内分三步完成，不再额外打开下方分屏 Canvas 窗格：
+
+1. **审阅只读风险清单**：按类别分组、可滚动展示目标中的本地修改、未跟踪与忽略文件、未解决冲突、未完成 Git 操作及恢复数据，以及未受分支或标签保护的 Detached 提交，超长清单会明示截断与余量；滚动不会误关弹窗。
+2. **完整路径核验**：点击 **继续：输入完整目标路径** 后切换至路径输入步骤，输入框初始为空，必须输入与目标完全一致的完整路径；路径不符会在弹窗内原位报错并允许重试或返回清单。
+3. **最终外部确认**：默认聚焦 **取消**，明确确认无外部环境使用后才执行移除。
+
+任一步按 Esc 或点击取消均不执行移除。最终确认前插件会重新检查 Git 登记、仓库身份、HEAD／分支、风险清单、refs、未完成 Git 操作标记与当前窗口可见 pane；相关状态变化会取消本次操作并要求重新审阅。
 
 强制入口只在上述复查一致时执行一次 `git worktree remove --force -- <path>`，保留对应分支；它不会自动关闭程序，也不会越过主工作树、锁定或目录仍存在的失效登记、仍被可见环境使用、嵌套 worktree／子模块、路径身份不符或状态无法确认等硬保护。不自动 unlock、删除分支、清理登记或重试。Git 移除失败或超时可能已部分删除目标内容或登记；提示不代表事务回滚。不要据此认定目录／登记完整保留，也不要自动补救或重试，请先检查目录与 `git worktree list` 的实际状态。
 
 目录已不存在的失效登记（Git 标记 PRUNABLE 且目标路径不存在）在管理菜单中以 **清理失效登记** 取代移除／强制移除。确认前重新核对登记、来源仓库、嵌套关系与 refs；确认后只执行一次 `git worktree remove -- <path>`，删除 Git 登记并保留分支，不删除任何文件或目录，也不顺带清理其他失效登记。锁定、bare、主工作树、目录仍存在或身份无法确认的登记仍拒绝。
 
-**强制移除** 的文字使用 Tern 主题危险色 `--bad`。原生 picker 没有逐项颜色字段，插件在独立的 `picker-danger` sheet 中以 picker placeholder 前缀限定管理动作列表，并按固定第 4 项定位；调整动作顺序时需要同步该规则。旧版 Tern 若无法解析该选择器，只丢失这一条着色，不影响 Kiku Bar 主样式。
+Worktree 管理操作面板与各安全确认弹窗均由 `[ui.dialog]` 原生承载，**强制移除** 及危险确认按钮直接使用原生危险态视觉样式（`--bad`），不再依赖旧版 `picker-danger` 固定下标 CSS 规则。
 
 插件仅能检查当前窗口可见的本机会话；其他窗口、外部终端及其他工具的使用情况仍须由操作者确认。它不保证检测所有外部进程或跨窗口原子性，也不会自动关闭这些外部环境。完整真实验证记录见 [`docs/verification.md`](docs/verification.md)。
 
@@ -225,9 +265,11 @@ Kiku Bar 不重启程序、不创建窗格、不结束任务、不搬动未停�
 - `defaultPath`：额外的候选父目录，排在集中默认目录和已有 worktree 父目录之后。空字符串表示不添加。
 - `keybinding`：创建 worktree 的快捷键。`>` 分隔先后按下的组合键，`+` 表示同时按下；空字符串回退到 `ctrl+b>shift+g`。
 - `manageKeybinding`：管理 worktree 的独立快捷键，格式相同；空字符串表示不绑定，仍可从命令面板运行。
+- `barKeybinding`：打开 Kiku Bar 的快捷键；默认 `ctrl+alt+k`，空字符串表示不绑定快捷键。
 - `lazygitKeybinding`、`terminalKeybinding`、`nvimKeybinding`、`endToolKeybinding`：对应快捷操作的快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>ctrl+e`、`ctrl+b>shift+q`。收起使用 Tern 原生 **Park pane**，不再有插件键位。
 - `lazygitSize`、`terminalSize`：对应工具 PiP 的 `[宽度比例, 高度比例]`，默认均为 `[1, 1]`，请求所属窗格区域内宿主允许的最大尺寸。两个数都必须大于 `0` 且不超过 `1`，例如 `[0.8, 0.7]`；新建、复用和停放恢复时都会应用。实际尺寸受 Tern 限制，不保证精确百分比或全屏，不修改 nvim 分屏尺寸。
-- `executables.git`、`executables.lazygit`、`executables.nvim`、`executables.realpath`：对应程序的本机可执行文件路径；留空或路径不可用时从本机 `PATH` 回退查找。Git、lazygit、nvim、realpath 各按依赖门控对应功能，不会自动安装程序。
+- `executables.git`、`executables.lazygit`、`executables.nvim`、`executables.realpath`、`executables.agy`：对应程序的本机可执行文件路径；留空或路径不可用时从本机默认目录 / `PATH` 回退查找。Git、lazygit、nvim、realpath、agy 各按依赖门控对应功能，不会自动安装程序。
+- `agyUsage`：AGY 订阅用量小组件配置。`enabled` 启用开关（默认 `true`）；`intervalSec` 正常轮询间隔秒数（`60–86400`，默认 `300`）；`manualCooldownSec` 手动刷新冷却秒数（`10–600`，默认 `30`）；`timeoutMs` 命令超时毫秒（`3000–60000`，默认 `15000`）；`maxBackoffSec` 指数退避上限秒数（默认 `1800`）；`rateLimitMinBackoffSec` 限流最小退避秒数（默认 `900`）。
 - `agentsSidebar`：Agent 侧栏配置。`columns` 是目标列数（只影响新建侧栏，之后尊重拖动）；`sampleMs` 是窗口采样间隔，`readMs` 是意图轮询间隔（Block 读取默认 500 ms，配置值达到 100 ms 时沿用）；`visibleRows` 是列表最大可见行；`showModel` 控制工作树标签后是否附加模型；`toggleKeybinding`／`nextKeybinding` 对应两个动作；`staleRecentMs`／`staleIdleMs`／`staleOldMs` 是 2 分钟、1 小时、24 小时三档，必须递增；`previousKeybinding` 是“返回上一个工作窗格”的快捷键，空字符串表示只用命令面板。
 - 原有配置字段仍按原语义读取，新增字段采用默认值；不必将示例完整复制到已有配置中。未知字段或字段类型错误会明确报错，并阻止新工具启动，不会静默使用默认配置。`hideToolKeybinding` 已随收起动作移除；旧配置若保留该字段会被当作未知配置项，需要删除。
 
@@ -257,12 +299,14 @@ tern plugin types .
 # 不启动 Tern 的隔离逻辑验证（先自行提供 Luau CLI 路径）
 python3 tests/code_validation.py --luau /path/to/luau
 python3 tests/code_validation.py --luau /path/to/luau --case same_tab_different_source_reuses
+python3 tests/bar_validation.py --luau /path/to/luau
+python3 tests/bar_nav.py --luau /path/to/luau
+python3 tests/agy_usage_validation.py --luau /path/to/luau
 
-# 真实 Tern/Git 工作树完整回归
+# 真实 Tern/Git 工作树与 Kiku Bar 原生 GUI 回归
 python3 tests/integration.py
-
-# 当前标签页打开与关闭安全的真实 GUI 定向回归
 python3 tests/integration.py --worktree-native
+python3 tests/bar_native.py
 
 # 依赖隔离与快捷工具（工具组包含独立 serve Restart 回归）
 python3 tests/integration.py --dependencies-only
@@ -281,16 +325,25 @@ python3 tests/integration.py --lazygit-missing-lazygit-only
 目录结构：
 
 ```text
-plugin.toml              # 插件清单（窗口与宿主入口）
+plugin.toml              # 插件清单（窗口、宿主入口与 ui.bar / ui.dialog 声明）
 window.luau              # 原生创建／管理流程、异步 Git 操作及工作树标签页绑定
-host.luau                # 宿主 spawn 钩子：静默记录工具 shell PID（排障用）
+host.luau                # 宿主 spawn 钩子（记录工具 PID）与 agy-usage 小组件启动入口
+ui/
+  bar.luau               # Kiku Bar v2 双栏 Liquid Glass 模态 UI
+  dialog.luau            # 统一的 pick / prompt / actions / confirm / risk 原生模态 UI
+  kiku.css               # Tern 0.9.58 主题语义变量样式表
 lib/config.luau          # 配置字段与默认值
 lib/features.luau        # 功能开关（当前关闭 Agent 侧栏，实现保留）
 lib/executables.luau     # 本机外部程序解析、探测和功能门控
+lib/bar.luau             # Kiku Bar v2 数据收集、MRU/实时预览与原地动作分发
+lib/bar_view.luau        # Kiku Bar 候选排序、分组、Pane ID / 模型 / 类型标签格式化
+lib/dialog.luau          # window 侧统一 [ui.dialog] 弹窗会话封装
+lib/agy_usage.luau       # AGY 订阅用量 JSON 解析、UTC 重置倒计时与退避策略
+lib/agy_widget.luau      # Host 侧 AGY 用量小组件单源轮询与 kv 缓存
 lib/tools.luau           # 固定 tab/启动目录实例、pane 归属与两类工具 PiP/停放管理
 lib/tool_identity.luau   # 工具记录、私有启动交接目录与 pane 归属的持久化
 lib/lazygit_launch.luau  # 私有 Git 执行桥与 lazygit 启动环境
-lib/style.luau           # Kiku Bar 与 Agent 侧栏样式
+lib/style.luau           # 样式定义与测试断言兼容基线
 lib/worktree.luau        # Git porcelain 解析、路径和创建参数
 lib/manager.luau         # 本机跨会话 pane 与工作树身份匹配
 lib/removal.luau         # 共用的移除审查与路径边界检查
