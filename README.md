@@ -116,7 +116,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 - **6 个分类标签**：顶部提供 `全部`、`待处理`、`Agent`、`终端`、`面板`（涵盖 Git / 文件 / 浏览器等全部非终端、非 Agent 原生块）与 `已停放`，支持点击或 **`⌘]` / `⌘[`** 循环切换。
 - **高级搜索语法**：支持 `@w`/`@wait`（待处理）、`@a`/`@agent`、`@t`/`@term`（终端）、`@g`/`@git`、`@f`/`@file`、`@b`/`@browser`、`@o`/`@panel`、`@r`/`@remote`、`@p`/`@parked`、`#分支`、`~项目`，解析后在搜索栏生成语义胶囊；搜索过程中保持 Tab / Session 分组结构并对命中子串做 `.kb-hl` 高亮。
-- **Pane ID 反查与多 Agent 协作**：完整保留 13 位精准 integer Pane ID 并纳入检索（支持直接输入数字或 `#<PaneID>` 反搜）；按 **`⌘I`** 复制纯 Pane ID 并自动关闭，按 **`⇧⌘I`** 复制结构化协作引用（`Tern pane <ID> (...)`）并自动关闭，也可直接点击右侧预览头部的 `#<PaneID>` 胶囊复制。
+- **Pane ID 反查与多 Agent 协作**：完整保留 13 位精准 integer Pane ID 并纳入检索（支持直接输入数字或 `#<PaneID>` 反搜）；按 **`⌘I`** 复制纯 Pane ID 并自动关闭，按 **`⇧⌘I`** 复制极简协作引用（`Tern pane <ID> (<cwd>@<branch>)`）并自动关闭，也可直接点击右侧预览头部的 `#<PaneID>` 胶囊复制。
 - **右侧只读预览栏**：同步读取选中窗格的真实内容——Agent 最近对话摘要（`cx.agents:transcript`）、终端尾部输出、文件内容、浏览器 URL/错误与 Git HEAD/暂存未暂存变更统计（`< 780px` 窄窗自动折叠）；支持行内快回与原地操作（见下表）。
 
 ### 快捷键一览
@@ -127,7 +127,7 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 | **`⌘]` / `⌘[`** | 切换分类 | 在 `全部 / 待处理 / Agent / 终端 / 面板 / 已停放` 间切换 |
 | **`↵`** 或 **`⌘1–9`** | 跳转 / 编号直达 | 聚焦原窗格（若已停放则原位/原归属恢复），不改变无关布局 |
 | **`⌘I`** | 复制 Pane ID | 复制纯数字 Pane ID 到剪贴板并自动关闭 Kiku Bar |
-| **`⇧⌘I`** | 复制 Agent 协作引用 | 复制 `Tern pane <ID> (model · title · branch · cwd · host)` 并自动关闭 |
+| **`⇧⌘I`** | 复制 Agent 协作引用 | 复制 `Tern pane <ID> (<cwd>@<branch>)`（无目录时回退短标题，多主机补 host）并自动关闭 |
 | **`⌘R`** | 行内快回 Agent | 展开输入框直接调用 `cx.agents:ask` 回复，不离开当前窗格 |
 | **`⌘D`** | 清除未读提醒 | 调用 `cx.session:clear_alert` 原地消红点 |
 | **`⌘P`** | 原地停放 / 恢复 | 调用 `park` / `unpark` 原地切换并刷新状态 |

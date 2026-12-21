@@ -449,7 +449,18 @@ return function(view, eq)
     eq(view.pickDefaultId(v2Items, { 2040109465647 }, nil),
         v2ByPane[3547642986542].id, "falls back to item.current when focusedPane argument is nil")
     local ref = view.formatCollabRef(v2ByPane[2040109465647])
-    eq(contains(ref, "Tern pane 2040109465647"), true, "collab ref contains exact pane id")
-    eq(contains(ref, "Opus"), true, "collab ref contains model")
-    eq(contains(ref, "branch: main"), true, "collab ref contains branch")
+    eq(ref, "Tern pane 2040109465647 (tern-kiku-plugin@main)", "collab ref uses compact cwd@branch format")
+    eq(view.formatCollabRef({ pane = 3547642986542, cwdFull = "/Users/me/tern-kiku-plugin" }),
+        "Tern pane 3547642986542 (tern-kiku-plugin)", "collab ref omits branch when absent and collapses full path")
+    eq(view.formatCollabRef({ pane = 2040109465647, cwd = "app", branch = "dev", hostName = "dev-box" }),
+        "Tern pane 2040109465647 (app@dev · dev-box)", "collab ref appends remote host when present")
+    local longPanelRef = view.formatCollabRef({
+        pane = 9012345678901,
+        title = "这是一个超过二十四个字符的浏览器标签页标题用于测试截断逻辑",
+    })
+    eq(contains(longPanelRef, "Tern pane 9012345678901 ("), true, "panel without cwd falls back to title")
+    eq(utf8.len(longPanelRef) ~= nil, true, "truncated CJK title stays valid utf8")
+    eq(longPanelRef:sub(-4), "…)", "long fallback title truncates with ellipsis")
+    eq(view.formatCollabRef({ pane = 123 }), "Tern pane 123", "bare pane omits parentheses")
+    eq(view.formatCollabRef({}), "", "empty pane produces empty ref")
 end

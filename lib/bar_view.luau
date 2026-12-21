@@ -488,20 +488,43 @@ function M.pickDefaultId(items, _mruOrder, focusedPane)
     return items[1].id
 end
 
---- 生成供多 Agent 协作使用的低 token 结构化窗格引用。
+local function trimRefText(text, maxChars)
+    if not nonempty(text) then return nil end
+    local single = text:gsub("[\r\n]+", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    if single == "" then return nil end
+    local charLen = utf8.len(single)
+    if charLen then
+        if charLen <= maxChars then return single end
+        local cut = utf8.offset(single, maxChars)
+        if cut and cut > 1 then
+            return single:sub(1, cut - 1) .. "…"
+        end
+    elseif #single > maxChars then
+        return single:sub(1, maxChars - 1) .. "…"
+    end
+    return single
+end
+
+--- 生成供多 Agent 协作使用的极简结构化窗格引用。
 function M.formatCollabRef(item)
     if type(item) ~= "table" then return "" end
     local idText = nonempty(item.paneText) and item.paneText or formatPaneId(item.pane)
-    local meta = {}
-    if nonempty(item.model) then meta[#meta + 1] = item.model end
-    if nonempty(item.title) then meta[#meta + 1] = item.title end
-    if nonempty(item.branch) then meta[#meta + 1] = "branch: " .. item.branch end
-    if nonempty(item.cwdFull) then
-        meta[#meta + 1] = "cwd: " .. item.cwdFull
-    elseif nonempty(item.cwd) then
-        meta[#meta + 1] = "cwd: " .. item.cwd
+    if idText == "" then return "" end
+    local cwd = nonempty(item.cwd) and item.cwd or basename(item.cwdFull)
+    local branch = nonempty(item.branch) and item.branch or nil
+    local context = nil
+    if cwd ~= "" and branch then
+        context = cwd .. "@" .. branch
+    elseif cwd ~= "" then
+        context = cwd
+    elseif branch then
+        context = "@" .. branch
+    else
+        context = trimRefText(item.title, 24)
     end
-    if nonempty(item.hostName) then meta[#meta + 1] = "host: " .. item.hostName end
+    local meta = {}
+    if nonempty(context) then meta[#meta + 1] = context end
+    if nonempty(item.hostName) then meta[#meta + 1] = item.hostName end
     if #meta == 0 then
         return "Tern pane " .. idText
     end
