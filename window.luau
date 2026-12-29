@@ -1764,6 +1764,7 @@ tern.command({
 toolsModule.register(config, executables, configError)
 require("./lib/nvim").register(config, executables, configError)
 require("./lib/bar").register(config, configError)
+require("./lib/agy_chrome_css").start(config, configError)
 -- Agent 侧栏已下线：命令、事件与定时器都不注册，实现保留在 lib/agents.luau。
 if features.agentsSidebar then
     -- Keep the window entry under its 50 ms load budget: the sidebar controller

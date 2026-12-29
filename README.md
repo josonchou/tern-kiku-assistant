@@ -138,10 +138,12 @@ tern plugin link ~/Workspace/tern-kiku-assistant
 
 ## AGY 订阅用量小组件（`kiku/agy-usage`）
 
-在 Tern `settings.json` 的 `widgets` 中加入 `"kiku/agy-usage"` 后，Host 侧轮询模块（`lib/agy_widget.luau` + `lib/agy_usage.luau`）会通过本机 `agy usage --json` 采集并展示 Antigravity 订阅剩余配额：
+当 `config.json` 中 `agyUsage.enabled` 为 `true`（默认开启）时，Host 侧单源轮询模块（`lib/agy_widget.luau` + `lib/agy_usage.luau`）会通过本机 `agy usage --json` 采集 Antigravity 订阅剩余配额并注册为 Tern 原生 Widget（`kiku/agy-usage`），窗口侧（`lib/agy_chrome_css.luau` + `ui/kiku.css`）同步渲染动态底轨与卡片样式：
 
-- **状态栏摘要 + 展开详情**：在 Widget Bar 展示高/低配额桶摘要百分比，点击可展开各模型/额度分组的剩余比例、本地化 UTC 重置倒计时与最近更新时间。
-- **防风控调度**：运行于 Session Daemon 单源轮询，具备 `tern.kv` 跨重启持久化缓存、单飞防重入、**默认 30s 手动刷新冷却**（未过冷却显示剩余倒计时而不打接口）以及针对限流（429）/超时的指数退避（默认 900s 起、上限 1800s）。
+- **原生 `tern.chrome.widget` 体验**：在 Tern Widget 栏配置 `kiku/agy-usage` 即可启用，完整支持小组件编辑态拖拽排序、右上角 `×` 原生移除、悬停卡片以及 `text / ring / bar / graph` 四种原生样式切换。
+- **双池胶囊与双色底轨**：胶囊以 Antigravity 图标起头，采用 `Gemini 80% 71%   Claude 89% 94%` 空格呼吸排版（优先依据 `description` 判断池内模型，当前账号无 GPT 模型时不误标 `/GPT`），底部附带 2px Gemini 蓝 / Claude 橙双段进度轨，低余额（≤25% / ≤10%）自动切换黄/红告警。
+- **352px 分组进度条悬停卡**：悬停展开原生卡片，按模型池分组展示 Gemini 蓝星 / Claude 橘星品牌图标与实际可用模型清单，每条桶位左列展示 `5h / 7d` 及本地化 UTC 重置倒计时、右列对齐加粗百分比，并附带 4px 蓝/橙横向进度条与底部原地一键刷新。
+- **防风控调度与可切换刷新频率**：Session Daemon 单源轮询（多窗口共享同一份 `tern.kv` 持久化缓存）、单飞防重入、**默认 30s 手动刷新冷却**以及针对限流（429）/超时的指数退避（默认 900s 起、上限 1800s）。卡片底部内置原生分段切换条（`5m / 10m / 15m / 30m / 1h / 手动`），点击即生效并跨重启持久化；修改 `config.json` 的 `agyUsage.intervalSec` 后重载会自动采用新配置。
 - **路径解析**：优先读取 `config.json` 的 `executables.agy`，其次回退 `~/.local/bin/agy` 与本机 `PATH`。
 
 ## Agent 侧栏
@@ -269,7 +271,7 @@ Worktree 管理操作面板与各安全确认弹窗均由 `[ui.dialog]` 原生�
 - `lazygitKeybinding`、`terminalKeybinding`、`nvimKeybinding`、`endToolKeybinding`：对应快捷操作的快捷键；默认分别为 `ctrl+b>alt+g`、`ctrl+b>t`、`ctrl+b>ctrl+e`、`ctrl+b>shift+q`。收起使用 Tern 原生 **Park pane**，不再有插件键位。
 - `lazygitSize`、`terminalSize`：对应工具 PiP 的 `[宽度比例, 高度比例]`，默认均为 `[1, 1]`，请求所属窗格区域内宿主允许的最大尺寸。两个数都必须大于 `0` 且不超过 `1`，例如 `[0.8, 0.7]`；新建、复用和停放恢复时都会应用。实际尺寸受 Tern 限制，不保证精确百分比或全屏，不修改 nvim 分屏尺寸。
 - `executables.git`、`executables.lazygit`、`executables.nvim`、`executables.realpath`、`executables.agy`：对应程序的本机可执行文件路径；留空或路径不可用时从本机默认目录 / `PATH` 回退查找。Git、lazygit、nvim、realpath、agy 各按依赖门控对应功能，不会自动安装程序。
-- `agyUsage`：AGY 订阅用量小组件配置。`enabled` 启用开关（默认 `true`）；`intervalSec` 正常轮询间隔秒数（`60–86400`，默认 `300`）；`manualCooldownSec` 手动刷新冷却秒数（`10–600`，默认 `30`）；`timeoutMs` 命令超时毫秒（`3000–60000`，默认 `15000`）；`maxBackoffSec` 指数退避上限秒数（默认 `1800`）；`rateLimitMinBackoffSec` 限流最小退避秒数（默认 `900`）。
+- `agyUsage`：AGY 订阅用量小组件配置。`enabled` 启用开关（默认 `true`）；`intervalSec` 默认轮询间隔秒数（`0` 表示仅手动刷新，或 `60–86400`，默认 `300`，也可在悬停卡片底部的分段开关中随时切换 `5m / 10m / 15m / 30m / 1h / 手动`）；`manualCooldownSec` 手动刷新冷却秒数（`10–600`，默认 `30`）；`timeoutMs` 命令超时毫秒（`3000–60000`，默认 `15000`）；`maxBackoffSec` 指数退避上限秒数（默认 `1800`）；`rateLimitMinBackoffSec` 限流最小退避秒数（默认 `900`）。
 - `agentsSidebar`：Agent 侧栏配置。`columns` 是目标列数（只影响新建侧栏，之后尊重拖动）；`sampleMs` 是窗口采样间隔，`readMs` 是意图轮询间隔（Block 读取默认 500 ms，配置值达到 100 ms 时沿用）；`visibleRows` 是列表最大可见行；`showModel` 控制工作树标签后是否附加模型；`toggleKeybinding`／`nextKeybinding` 对应两个动作；`staleRecentMs`／`staleIdleMs`／`staleOldMs` 是 2 分钟、1 小时、24 小时三档，必须递增；`previousKeybinding` 是“返回上一个工作窗格”的快捷键，空字符串表示只用命令面板。
 - 原有配置字段仍按原语义读取，新增字段采用默认值；不必将示例完整复制到已有配置中。未知字段或字段类型错误会明确报错，并阻止新工具启动，不会静默使用默认配置。`hideToolKeybinding` 已随收起动作移除；旧配置若保留该字段会被当作未知配置项，需要删除。
 

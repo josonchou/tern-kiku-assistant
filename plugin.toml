@@ -1,7 +1,7 @@
 schema = 1
 id = "kiku"
 name = "Kiku 助手"
-version = "0.2.0"
+version = "0.2.1"
 description = "在 Tern 中管理 Git 工作树，按标签页和启动目录复用 lazygit 与临时终端画中画，并按当前目录打开 tiled nvim 编辑窗格。"
 icon = "sparkle"
 window = "window.luau"

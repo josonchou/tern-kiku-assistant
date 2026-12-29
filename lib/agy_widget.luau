@@ -1,4 +1,4 @@
--- Host 侧 AGY 订阅剩余用量小组件：
+-- Host 侧 AGY 订阅剩余用量原生 Widget（`kiku/agy-usage`）：
 -- 运行在会话守护进程（单源轮询），通过 `agy usage --json` 获取配额，
 -- 具备 tern.kv 持久化缓存、单飞锁、手动刷新冷却与失败指数退避，防止高频请求触发风控。
 local tern = require("tern")
@@ -7,8 +7,8 @@ local usage = require("./agy_usage")
 
 local M = {}
 
-local CACHE_KEY = "agy_usage_cache"
 local CLOCK_TICK_MS = 60000
+local MAX_SERIES_SAMPLES = 30
 
 local function resolveAgyBinary(configuredPath)
     if type(configuredPath) == "string" and configuredPath ~= "" then
@@ -43,20 +43,39 @@ function M.start()
         consecutiveFailures = 0,
         rateLimited = false,
         cooldownHintUntil = nil,
+        intervalSec = cfg.intervalSec,
+        series = {},
     }
+
+    -- 恢复跨重载/重启的用户刷新频率偏好（若 config.json 的 intervalSec 变动则以新配置为准）
+    pcall(function()
+        local savedPrefs = tern.kv.get(usage.PREFS_KEY)
+        state.intervalSec = usage.resolveStoredInterval(savedPrefs, cfg)
+    end)
 
     local pollTimer = nil
     local clockTimer = nil
     local hintTimer = nil
 
+    local function pushSample(fraction)
+        if type(fraction) ~= "number" or fraction ~= fraction then
+            return
+        end
+        table.insert(state.series, fraction)
+        while #state.series > MAX_SERIES_SAMPLES do
+            table.remove(state.series, 1)
+        end
+    end
+
     -- 恢复跨重载/重启持久化缓存，避免刷新插件或重启 Tern 时立刻重复打接口
     pcall(function()
-        local cached = tern.kv.get(CACHE_KEY)
+        local cached = tern.kv.get(usage.CACHE_KEY)
         if type(cached) == "table" and type(cached.fetchedAt) == "number" and type(cached.payload) == "table" then
             local snapshot = usage.parsePayload(cached.payload)
             if snapshot then
                 state.snapshot = snapshot
                 state.fetchedAt = cached.fetchedAt
+                pushSample(snapshot.minFraction)
             end
         end
     end)
@@ -124,8 +143,9 @@ function M.start()
                                 state.lastError = nil
                                 state.consecutiveFailures = 0
                                 state.rateLimited = false
+                                pushSample(snapshot.minFraction)
                                 pcall(function()
-                                    tern.kv.set(CACHE_KEY, {
+                                    tern.kv.set(usage.CACHE_KEY, {
                                         fetchedAt = completedAt,
                                         payload = decoded,
                                     })
@@ -161,13 +181,36 @@ function M.start()
         end
     end
 
-    scheduleNextPoll = function()
+    local function schedulePollIn(delaySec)
         pollTimer = cancelTimer(pollTimer)
-        local delaySec = usage.nextPollDelaySec(state, cfg)
+        if type(delaySec) ~= "number" or delaySec ~= delaySec or delaySec <= 0 then
+            return
+        end
         pollTimer = tern.timer(math.floor(delaySec * 1000), function()
             pollTimer = nil
             fetchUsage(false)
         end)
+    end
+
+    scheduleNextPoll = function()
+        schedulePollIn(usage.nextPollDelaySec(state, cfg))
+    end
+
+    local function applyIntervalChange(newSec)
+        if state.intervalSec == newSec then
+            return
+        end
+        state.intervalSec = newSec
+        pcall(function()
+            tern.kv.set(usage.PREFS_KEY, {
+                intervalSec = newSec,
+                baseIntervalSec = cfg.intervalSec,
+            })
+        end)
+        if not state.inFlight then
+            schedulePollIn(usage.rescheduleDelaySec(state, os.time(), cfg))
+        end
+        safeRefresh()
     end
 
     -- 仅用于推进卡片上的相对倒计时与更新时间显示，不发任何请求
@@ -182,30 +225,40 @@ function M.start()
         end)
     end
 
-    tern.chrome.widget(usage.WIDGET_ID, {
+    local spec = {
         name = "AGY 用量",
-        description = "Antigravity 订阅 5 小时与每周剩余额度（每 5 分钟温和刷新）",
-        icon = "sparkle",
-        styles = { "text", "ring", "bar" },
+        description = "Antigravity 订阅 Gemini / Claude 5h 与 7d 剩余额度（可在卡片内切换刷新频率或手动刷新）",
+        icon = "provider-google-antigravity",
+        styles = { "text", "ring", "bar", "graph" },
         render = function()
             return usage.buildView(state, os.time(), cfg)
         end,
-    })
+    }
+    local regOk = pcall(function()
+        tern.chrome.widget(usage.WIDGET_ID, spec)
+    end)
+    if not regOk then
+        spec.icon = "sparkle"
+        tern.chrome.widget(usage.WIDGET_ID, spec)
+    end
 
     tern.on("widget_action", function(ev)
-        if type(ev) ~= "table" then
+        if type(ev) ~= "table" or ev.widget ~= usage.WIDGET_ID then
             return
         end
-        if ev.widget == usage.WIDGET_ID and ev.act == "refresh" then
+        if ev.act == "refresh" then
             fetchUsage(true)
+            return
+        end
+        if ev.row == "interval" then
+            local nextSec = usage.parseIntervalAction(ev.act)
+            if nextSec ~= nil then
+                applyIntervalChange(nextSec)
+            end
         end
     end)
 
-    local initDelaySec = usage.initialDelaySec(state, os.time(), cfg)
-    pollTimer = tern.timer(math.floor(initDelaySec * 1000), function()
-        pollTimer = nil
-        fetchUsage(false)
-    end)
+    schedulePollIn(usage.initialDelaySec(state, os.time(), cfg))
     scheduleClockTick()
 end
 

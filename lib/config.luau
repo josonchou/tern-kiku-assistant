@@ -28,10 +28,15 @@ local function validateAgyUsage(value)
     for key, item in pairs(value) do
         merged[key] = item
     end
-    assert(merged.intervalSec >= 60 and merged.intervalSec <= 86400, "agyUsage.intervalSec 超出范围（60–86400）")
+    assert(merged.intervalSec == 0 or (merged.intervalSec >= 60 and merged.intervalSec <= 86400),
+        "agyUsage.intervalSec 必须是 0（仅手动）或 60–86400")
     assert(merged.manualCooldownSec >= 10 and merged.manualCooldownSec <= 600, "agyUsage.manualCooldownSec 超出范围（10–600）")
     assert(merged.timeoutMs >= 3000 and merged.timeoutMs <= 60000, "agyUsage.timeoutMs 超出范围（3000–60000）")
-    assert(merged.maxBackoffSec >= merged.intervalSec and merged.maxBackoffSec <= 86400, "agyUsage.maxBackoffSec 超出范围")
+    local minBackoff = math.max(60, merged.intervalSec)
+    if value.maxBackoffSec == nil and merged.maxBackoffSec < minBackoff then
+        merged.maxBackoffSec = math.min(86400, minBackoff)
+    end
+    assert(merged.maxBackoffSec >= minBackoff and merged.maxBackoffSec <= 86400, "agyUsage.maxBackoffSec 超出范围")
     assert(merged.rateLimitMinBackoffSec >= 60 and merged.rateLimitMinBackoffSec <= merged.maxBackoffSec,
         "agyUsage.rateLimitMinBackoffSec 超出范围")
     return merged
